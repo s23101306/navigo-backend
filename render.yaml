@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: navigo-backend-pilot
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn navigo_api:app --host 0.0.0.0 --port $PORT --no-access-log
+    healthCheckPath: /api/health
+    envVars:
+      - key: NAVIGO_CORS_ORIGINS
+        sync: false
+      - key: NAVIGO_DISABLE_DOCS
+        value: "1"

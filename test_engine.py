@@ -1,0 +1,102 @@
+import math
+import unittest
+
+from engine import (
+    FACILITIES, DEPARTMENTS, LINKS, RULES, FACILITY_INDEX, DEPT_INDEX,
+    COORDINATE_ELIGIBLE_FACILITY_COUNT, COORDINATE_UNAVAILABLE_FACILITY_COUNT,
+    get_facility_coordinates, haversine_km, recommend, recommend_multiple,
+)
+
+
+class NavigoDataTests(unittest.TestCase):
+    def test_counts_and_unique_ids(self):
+        self.assertEqual(len(FACILITIES), 2947)
+        self.assertEqual(len(FACILITY_INDEX), len(FACILITIES))
+        self.assertEqual(len(LINKS), 3831)
+        self.assertEqual(len(DEPARTMENTS), 38)
+        self.assertEqual(len(RULES), 27)
+
+    def test_foreign_keys_and_unique_relationships(self):
+        pairs = {(x["facility_id"], x["department_code"]) for x in LINKS}
+        self.assertEqual(len(pairs), len(LINKS))
+        for fid, dep in pairs:
+            self.assertIn(fid, FACILITY_INDEX)
+            self.assertIn(dep, DEPT_INDEX)
+
+    def test_rules_join_to_real_facilities(self):
+        for rule in RULES:
+            self.assertIn(rule["department_code"], DEPT_INDEX)
+            actual_rule, rows, count = recommend(rule["symptom_id"], limit=3000)
+            self.assertGreater(count, 0, rule["symptom_id"])
+            self.assertEqual(count, len(rows))
+            self.assertEqual(actual_rule["symptom_id"], rule["symptom_id"])
+
+    def test_maps_link_presence(self):
+        for facility in FACILITIES:
+            self.assertTrue(facility["google_maps_url"].startswith("https://"))
+
+    def test_coordinate_staging_counts_and_flags(self):
+        self.assertEqual(COORDINATE_ELIGIBLE_FACILITY_COUNT, 2697)
+        self.assertEqual(COORDINATE_UNAVAILABLE_FACILITY_COUNT, 250)
+        for facility in FACILITIES:
+            coords = get_facility_coordinates(facility)
+            if facility["location_ranking_eligible"] == "YES":
+                self.assertIsNotNone(coords)
+                self.assertEqual(facility["coordinates_status"], "ADDRESS_MATCHED_BUILDING_CANDIDATE")
+                self.assertEqual(facility.get("physical_entrance_verified", "NO"), "NO")
+            else:
+                self.assertIsNone(coords)
+
+    def test_haversine_distance(self):
+        self.assertAlmostEqual(haversine_km(22.0, 120.0, 22.0, 120.0), 0.0, places=8)
+        # One degree of latitude is approximately 111.2 km.
+        self.assertAlmostEqual(haversine_km(0.0, 0.0, 1.0, 0.0), 111.195, delta=0.2)
+
+    def test_distance_ordering_with_origin(self):
+        acne_facility = next(
+            FACILITY_INDEX[fid]
+            for fid in sorted(__import__("engine").DEPT_FACILITIES[
+                next(rule["department_code"] for rule in RULES if rule["symptom_id"] == "acne")
+            ])
+            if get_facility_coordinates(FACILITY_INDEX[fid]) is not None
+        )
+        origin = get_facility_coordinates(acne_facility)
+        _, rows, total = recommend_multiple(
+            ["acne"], origin_latitude=origin[0], origin_longitude=origin[1]
+        )
+        self.assertEqual(total, len(rows))
+        distances = [row["distance_km"] for row in rows if row["distance_km"] is not None]
+        self.assertTrue(distances)
+        self.assertEqual(distances, sorted(distances))
+        self.assertAlmostEqual(rows[0]["distance_km"], 0.0, places=6)
+        self.assertEqual(rows[0]["facility"]["facility_id"], acne_facility["facility_id"])
+
+    def test_unlocated_facilities_stay_in_results_but_sort_last(self):
+        # Choose a real symptom and use a Kaohsiung origin.
+        _, rows, total = recommend_multiple(
+            ["acne"], origin_latitude=22.627, origin_longitude=120.301
+        )
+        self.assertEqual(total, len(rows))
+        first_unlocated = next(
+            (i for i, row in enumerate(rows) if row["distance_km"] is None), None
+        )
+        if first_unlocated is not None:
+            self.assertTrue(all(row["distance_km"] is not None for row in rows[:first_unlocated]))
+            self.assertTrue(all(row["distance_km"] is None for row in rows[first_unlocated:]))
+
+    def test_origin_pair_required_and_validated(self):
+        with self.assertRaises(ValueError):
+            recommend_multiple(["acne"], origin_latitude=22.6)
+        with self.assertRaises(ValueError):
+            recommend_multiple(["acne"], origin_latitude=91, origin_longitude=120.3)
+
+    def test_filter_and_limit(self):
+        rule = RULES[0]
+        _, rows, total = recommend(rule["symptom_id"], limit=1)
+        self.assertEqual(len(rows), min(total, 1))
+        _, rows, total = recommend(rule["symptom_id"], search_text="NONEXISTENT_87493")
+        self.assertEqual((rows, total), ([], 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

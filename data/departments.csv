@@ -1,0 +1,39 @@
+﻿department_code,department_name_zh,department_name_en
+00,不分科,General Practice / Unspecified
+01,家醫科,Family Medicine
+02,內科,Internal Medicine
+03,外科,General Surgery
+04,兒科,Pediatrics
+05,婦產科,Obstetrics and Gynecology
+06,骨科,Orthopedics
+07,神經外科,Neurosurgery
+08,泌尿科,Urology
+09,耳鼻喉科(耳鼻喉頭頸外科),Otolaryngology (ENT / Head and Neck Surgery)
+10,眼科,Ophthalmology
+11,皮膚科,Dermatology
+12,神經科,Neurology
+13,精神科,Psychiatry
+14,復健科,Rehabilitation Medicine
+15,整形外科,Plastic Surgery
+16,職業醫學科,Occupational Medicine
+22,急診醫學科,Emergency Medicine
+40,牙科,Dentistry
+41,牙體復形科,Operative Dentistry
+42,牙髓病科,Endodontics
+43,牙周病科,Periodontics
+44,贋復補綴牙科,Prosthodontics
+45,齒顎矯正科,Orthodontics
+46,兒童牙科,Pediatric Dentistry
+47,口腔顎面外科,Oral and Maxillofacial Surgery
+49,口腔病理科,Oral Pathology
+50,家庭牙醫科,Family Dentistry
+51,特殊需求者口腔醫學科,Special Care Dentistry
+60,中醫一般科,Traditional Chinese Medicine
+81,麻醉科,Anesthesiology
+82,放射線科,Radiology
+83,病理科,Pathology
+84,核子醫學科,Nuclear Medicine
+85,放射腫瘤科,Radiation Oncology
+86,放射診斷科,Diagnostic Radiology
+87,解剖病理科,Anatomic Pathology
+88,臨床病理科,Clinical Pathology

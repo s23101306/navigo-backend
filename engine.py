@@ -1,0 +1,200 @@
+"""Navigo rule-based healthcare navigation engine.
+
+This is a research prototype, not a diagnostic or clinical triage system.
+TGOS coordinates are matched building-address candidates, not verified
+patient entrances or road-network routes.
+"""
+import csv
+import math
+from collections import defaultdict
+from pathlib import Path
+
+DATA = Path(__file__).resolve().parent / "data"
+EARTH_RADIUS_KM = 6371.0088
+ELIGIBLE_COORDINATE_STATUS = {"ADDRESS_MATCHED_BUILDING_CANDIDATE", "TGOS_VERIFIED", "VERIFIED"}
+
+
+def read_csv(name):
+    with (DATA / name).open(encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+FACILITIES = read_csv("facilities.csv")
+DEPARTMENTS = read_csv("departments.csv")
+LINKS = read_csv("facility_departments.csv")
+RULES = read_csv("symptom_department_rules.csv")
+
+FACILITY_INDEX = {f["facility_id"]: f for f in FACILITIES}
+DEPT_INDEX = {d["department_code"]: d for d in DEPARTMENTS}
+DEPT_FACILITIES = defaultdict(set)
+for relation in LINKS:
+    DEPT_FACILITIES[relation["department_code"]].add(relation["facility_id"])
+SYMPTOMS = {r["symptom_id"]: r for r in RULES}
+
+
+def _finite_float(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def get_facility_coordinates(facility):
+    """Return (latitude, longitude) only for QA-approved building-address candidates."""
+    if str(facility.get("location_ranking_eligible", "")).strip().upper() != "YES":
+        return None
+    status = str(facility.get("coordinates_status", "")).strip().upper()
+    if status not in ELIGIBLE_COORDINATE_STATUS:
+        return None
+
+    latitude = _finite_float(facility.get("latitude"))
+    longitude = _finite_float(facility.get("longitude"))
+    if latitude is None or longitude is None:
+        return None
+
+    # Facility dataset is Kaohsiung City. Reject malformed or out-of-area points.
+    if not (21.5 <= latitude <= 23.6 and 119.4 <= longitude <= 121.0):
+        return None
+    return latitude, longitude
+
+
+COORDINATE_ELIGIBLE_FACILITY_COUNT = sum(
+    get_facility_coordinates(f) is not None for f in FACILITIES
+)
+COORDINATE_UNAVAILABLE_FACILITY_COUNT = len(FACILITIES) - COORDINATE_ELIGIBLE_FACILITY_COUNT
+
+
+def haversine_km(origin_latitude, origin_longitude, destination_latitude, destination_longitude):
+    """Great-circle straight-line distance in kilometres (not road/travel distance)."""
+    lat1, lon1, lat2, lon2 = map(
+        math.radians,
+        (origin_latitude, origin_longitude, destination_latitude, destination_longitude),
+    )
+    dlat = lat2 - lat1
+    dlon = lon2 - lon1
+    a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    a = min(1.0, max(0.0, a))
+    return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
+
+
+def _validate_origin(origin_latitude, origin_longitude):
+    if (origin_latitude is None) != (origin_longitude is None):
+        raise ValueError("Provide both origin_latitude and origin_longitude, or neither.")
+    if origin_latitude is None:
+        return None
+    latitude = _finite_float(origin_latitude)
+    longitude = _finite_float(origin_longitude)
+    if latitude is None or longitude is None:
+        raise ValueError("Origin coordinates must be valid numbers.")
+    if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        raise ValueError("Origin coordinates are outside valid latitude/longitude ranges.")
+    return latitude, longitude
+
+
+def recommend(symptom_id, search_text="", limit=50):
+    """Single-symptom department match; no distance sort unless using recommend_multiple."""
+    rule = SYMPTOMS.get(symptom_id)
+    if rule is None:
+        raise ValueError("Unknown symptom")
+    department_code = rule["department_code"]
+    facilities = [
+        FACILITY_INDEX[fid]
+        for fid in DEPT_FACILITIES[department_code]
+        if fid in FACILITY_INDEX
+    ]
+    if search_text.strip():
+        needle = search_text.strip().casefold()
+        facilities = [
+            f for f in facilities
+            if needle in (f["name_zh"] + " " + f["official_address_zh"]).casefold()
+        ]
+    facilities.sort(key=lambda f: (f["name_zh"], f["facility_id"]))
+    return rule, facilities[:limit], len(facilities)
+
+
+def recommend_multiple(
+    symptom_ids,
+    search_text="",
+    limit=None,
+    origin_latitude=None,
+    origin_longitude=None,
+):
+    """Combine proposed symptom rules and optionally rank by straight-line distance.
+
+    With an origin, eligible building-address candidates are sorted nearest-first;
+    symptom coverage is the tie-breaker. Facilities without approved coordinates
+    remain in the results after coordinate-bearing facilities and have no distance.
+    Without an origin, legacy symptom-coverage/name ordering is preserved.
+    """
+    ids = list(dict.fromkeys(symptom_ids))
+    origin = _validate_origin(origin_latitude, origin_longitude)
+    if not ids:
+        return [], [], 0
+
+    invalid = [sid for sid in ids if sid not in SYMPTOMS]
+    if invalid:
+        raise ValueError("Unknown symptom: " + ", ".join(invalid))
+
+    selected_rules = [SYMPTOMS[sid] for sid in ids]
+    match_index = defaultdict(lambda: {"symptoms": set(), "departments": set()})
+    for rule in selected_rules:
+        code = rule["department_code"]
+        for fid in DEPT_FACILITIES[code]:
+            if fid in FACILITY_INDEX:
+                match_index[fid]["symptoms"].add(rule["symptom_id"])
+                match_index[fid]["departments"].add(code)
+
+    needle = search_text.strip().casefold()
+    rows = []
+    for fid, match in match_index.items():
+        facility = FACILITY_INDEX[fid]
+        if needle and needle not in (
+            facility["name_zh"] + " " + facility["official_address_zh"]
+        ).casefold():
+            continue
+
+        coords = get_facility_coordinates(facility)
+        distance = None
+        if origin is not None and coords is not None:
+            distance = haversine_km(origin[0], origin[1], coords[0], coords[1])
+
+        rows.append({
+            "facility": facility,
+            "matched_symptom_ids": sorted(match["symptoms"], key=ids.index),
+            "matched_department_codes": sorted(match["departments"]),
+            "match_count": len(match["symptoms"]),
+            "distance_km": distance,
+        })
+
+    if origin is not None:
+        rows.sort(key=lambda x: (
+            x["distance_km"] is None,
+            x["distance_km"] if x["distance_km"] is not None else math.inf,
+            -x["match_count"],
+            x["facility"]["name_zh"],
+            x["facility"]["facility_id"],
+        ))
+    else:
+        rows.sort(key=lambda x: (
+            -x["match_count"],
+            x["facility"]["name_zh"],
+            x["facility"]["facility_id"],
+        ))
+
+    total = len(rows)
+    return selected_rules, rows if limit is None else rows[:limit], total
+
+
+if __name__ == "__main__":
+    print("NAVIGO — demonstration only (proposed symptom mappings, no medical diagnosis)")
+    for i, rule in enumerate(RULES, 1):
+        print(f"{i:2} {rule['symptom_en']} / {rule['symptom_zh']}")
+    pick = input("Choose number: ").strip()
+    if not pick.isdigit() or not 1 <= int(pick) <= len(RULES):
+        raise SystemExit("Invalid selection")
+    rule, results, count = recommend(RULES[int(pick) - 1]["symptom_id"], limit=10)
+    print(f"\nProposed department: {rule['department_name_zh']} ({rule['department_code']}); {count} matches")
+    for facility in results:
+        print(f"{facility['name_zh']} | {facility['official_address_zh']}\n  Maps: {facility['google_maps_url']}")
+    print("NOTE: TGOS coordinates are building-address candidates, not verified patient entrances.")
