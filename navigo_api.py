@@ -4,7 +4,7 @@ See DEPLOY_README.md for local testing and cloud deployment steps.
 The proposed symptom mappings are not clinically validated.
 """
 import os
-from typing import Optional
+from typing import Optional, Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -73,6 +73,7 @@ def _localize_facility(
 
     return {
         "facility_id": facility["facility_id"],
+        "facility_type": engine.facility_type(facility),
         "tgos_id": facility.get("tgos_id", ""),
         "display_name": name_zh if lang == "zh" else (name_en or name_zh),
         "name_zh": name_zh,
@@ -112,6 +113,7 @@ def health():
     return {
         "status": "ok",
         "facility_count": len(engine.FACILITIES),
+        "facility_type_counts": engine.FACILITY_TYPE_COUNTS,
         "facility_department_count": len(engine.LINKS),
         "department_count": len(engine.DEPARTMENTS),
         "symptom_rule_count": len(engine.RULES),
@@ -163,6 +165,9 @@ def recommendations(
     symptoms: str = Query(..., description="Comma-separated symptom IDs, e.g. skin_rash,acne"),
     lang: str = "en",
     search: str = "",
+    facility_type: Literal["all", "hospital", "clinic", "other"] = Query(
+        "all", description="Filter before pagination: all, hospital, clinic, or other."
+    ),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
     origin_latitude: Optional[float] = Query(
@@ -212,6 +217,14 @@ def recommendations(
             ]).casefold()
         ]
 
+    # Apply institution category before pagination and distance-summary counts.
+    # Never filter only the current page: doing so produces misleading totals.
+    if facility_type != "all":
+        matches = [
+            row for row in matches
+            if engine.facility_type(row["facility"]) == facility_type
+        ]
+
     count = len(matches)
     coordinate_available_count = sum(
         engine.get_facility_coordinates(row["facility"]) is not None for row in matches
@@ -234,6 +247,7 @@ def recommendations(
     distance_applied = origin_latitude is not None
     return {
         "selected_symptom_ids": ids,
+        "facility_type": facility_type,
         "matched_departments": matched_departments,
         "total": count,
         "page": page,
@@ -272,6 +286,7 @@ class RecommendationRequest(BaseModel):
     symptom_ids: list[str] = Field(min_length=1, max_length=27)
     lang: str = "en"
     search: str = Field(default="", max_length=200)
+    facility_type: Literal["all", "hospital", "clinic", "other"] = "all"
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=25, ge=1, le=100)
     origin_latitude: Optional[float] = Field(default=None, ge=-90, le=90)
@@ -287,6 +302,7 @@ def recommendations_query(payload: RecommendationRequest):
         symptoms=",".join(payload.symptom_ids),
         lang=payload.lang,
         search=payload.search,
+        facility_type=payload.facility_type,
         page=payload.page,
         page_size=payload.page_size,
         origin_latitude=payload.origin_latitude,

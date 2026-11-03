@@ -24,6 +24,31 @@ DEPARTMENTS = read_csv("departments.csv")
 LINKS = read_csv("facility_departments.csv")
 RULES = read_csv("symptom_department_rules.csv")
 
+# Facility type is derived from the institution identifier and registered name.
+# This file does not contain an explicit official facility_type field; type labels
+# are UI grouping candidates rather than a separately verified NHIA contract tier.
+# Unclear institutions (e.g. public health centers and pathology centers) remain
+# in the directory as 'other' and are never silently classified as a clinic.
+HOSPITAL_PREFIXES = frozenset({"01", "05", "06", "08", "09", "11", "12", "13", "14", "15"})
+CLINIC_PREFIXES = frozenset({"35", "37", "38", "41"})
+
+
+def facility_type(facility):
+    """Return hospital, clinic, or other using stable source directory fields."""
+    code = str(facility.get("facility_id", ""))
+    name = str(facility.get("name_zh", ""))
+    if code[:2] in HOSPITAL_PREFIXES or "醫院" in name:
+        return "hospital"
+    if code[:2] in CLINIC_PREFIXES or "診所" in name:
+        return "clinic"
+    return "other"
+
+
+FACILITY_TYPE_COUNTS = {
+    kind: sum(facility_type(f) == kind for f in FACILITIES)
+    for kind in ("hospital", "clinic", "other")
+}
+
 FACILITY_INDEX = {f["facility_id"]: f for f in FACILITIES}
 DEPT_INDEX = {d["department_code"]: d for d in DEPARTMENTS}
 DEPT_FACILITIES = defaultdict(set)
