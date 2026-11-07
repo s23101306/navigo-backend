@@ -49,7 +49,9 @@ DATA_NOTICE = (
     "medical-quality rankings. TGOS coordinates are address-level building candidates, "
     "not independently verified clinic entrances or Google Maps place pins. Distance "
     "is straight-line distance, not road, walking, or driving distance. Facilities "
-    "without QA-approved coordinates remain listed but cannot be distance-ranked."
+    "without QA-approved coordinates remain listed but cannot be distance-ranked. "
+    "For multiple selected symptoms, a facility may match only some of them; "
+    "see matched_symptom_ids for each result."
 )
 
 
@@ -68,25 +70,78 @@ def _localize_facility(
 ) -> dict:
     name_en = facility.get("name_en", "").strip()
     name_zh = facility.get("name_zh", "").strip()
+    listing = engine.FACILITY_LISTING_INDEX.get(facility["facility_id"], {})
+    maps_listing_name_zh = listing.get("maps_display_name_zh", "").strip()
+    provisional_display_name_en = listing.get("provisional_display_name_en", "").strip()
+    maps_listing_url = listing.get("maps_listing_url", "").strip()
     coords = engine.get_facility_coordinates(facility)
     latitude, longitude = coords if coords is not None else (None, None)
+    # These are specialties in the supplied Navigo directory, not a confirmation
+    # of current doctors, opening hours, appointments, or clinic accreditation.
+    listed_codes = sorted(engine.FACILITY_DEPT_CODES.get(facility["facility_id"], set()))
+    matched_codes = [code for code in matched_depts if code in listed_codes]
+
+    def specialty_detail(code):
+        department = engine.DEPT_INDEX.get(code, {})
+        return {
+            "department_code": code,
+            "name_en": department.get("department_name_en", ""),
+            "name_zh": department.get("department_name_zh", ""),
+        }
 
     return {
         "facility_id": facility["facility_id"],
         "facility_type": engine.facility_type(facility),
+        # The 'other' grouping includes some employee-only medical rooms,
+        # pathology centers and other institutions whose direct patient
+        # access is not established by this directory.
+        "public_patient_access_needs_review": (
+            engine.facility_type(facility) == "other"
+            or any(term in name_zh for term in ("員工醫務室", "附設醫務室", "病理中心"))
+        ),
         "tgos_id": facility.get("tgos_id", ""),
-        "display_name": name_zh if lang == "zh" else (name_en or name_zh),
+        "display_name": name_zh if lang == "zh" else (provisional_display_name_en or name_en or name_zh),
+        # Preserve original official Chinese name and the existing English field.
         "name_zh": name_zh,
+        "official_registered_name_zh": name_zh,
         "name_en": name_en or None,
+        "name_en_display": provisional_display_name_en or name_en or None,
+        "name_en_display_status": (
+            "PROVISIONAL_ENGLISH_TRANSLATION" if provisional_display_name_en
+            else facility.get("english_name_status", "")
+        ),
+        "google_maps_listing_name_zh": maps_listing_name_zh or None,
+        "google_maps_listing_name_status": listing.get("listing_verification_status") or "NOT_VERIFIED",
+        "google_maps_listing_evidence_url": listing.get("listing_evidence_url") or None,
+        "google_maps_listing_review_date": listing.get("review_date") or None,
+        "google_maps_place_id": listing.get("place_id") or None,
         "english_name_status": facility.get("english_name_status", ""),
         "english_name_source": facility.get("english_name_source", "") or None,
         "official_address_zh": facility.get("official_address_zh", ""),
         "matched_symptom_ids": matched_symptoms,
         "matched_department_codes": matched_depts,
+        "matched_specialties": [specialty_detail(code) for code in matched_codes],
+        "other_listed_specialties": [specialty_detail(code) for code in listed_codes if code not in matched_codes],
+        "all_listed_specialties": [specialty_detail(code) for code in listed_codes],
+        "specialty_evidence_level": "NAVIGO_DIRECTORY_LISTED_NOT_CURRENT_SERVICE_VERIFIED",
+        "specialty_notice": (
+            "Facility name may emphasize one specialty, but multiple specialties can be "
+            "listed. Confirm the relevant specialist's current consultation schedule "
+            "before visiting."
+        ),
+        "english_name_verified": (
+            facility.get("english_name_status", "").startswith("PUBLISHED_ENGLISH_NAME_SOURCE_MATCHED")
+        ),
         "match_count": len(matched_symptoms),
-        "maps_url": facility.get("google_maps_url", ""),
-        "maps_url_type": facility.get("google_maps_url_type", ""),
-        "maps_verification_status": facility.get("google_maps_verification_status", ""),
+        "maps_url": maps_listing_url or facility.get("google_maps_url", ""),
+        "maps_url_type": (
+            "FACILITY_SPECIFIC_PLACE_ID_MATCHED" if maps_listing_url
+            else facility.get("google_maps_url_type", "")
+        ),
+        "maps_verification_status": (
+            listing.get("listing_verification_status") if maps_listing_url
+            else facility.get("google_maps_verification_status", "")
+        ),
         # These are for proximity calculations only; they are not confirmed entrances.
         "latitude": latitude,
         "longitude": longitude,
@@ -113,6 +168,7 @@ def health():
     return {
         "status": "ok",
         "facility_count": len(engine.FACILITIES),
+        "maps_listing_name_verified_count": len(engine.FACILITY_LISTING_INDEX),
         "facility_type_counts": engine.FACILITY_TYPE_COUNTS,
         "facility_department_count": len(engine.LINKS),
         "department_count": len(engine.DEPARTMENTS),
@@ -211,6 +267,7 @@ def recommendations(
             row for row in matches
             if needle in " ".join([
                 row["facility"].get("name_zh", ""),
+                engine.FACILITY_LISTING_INDEX.get(row["facility"]["facility_id"], {}).get("maps_display_name_zh", ""),
                 row["facility"].get("name_en", ""),
                 row["facility"].get("official_address_zh", ""),
                 row["facility"].get("facility_id", ""),

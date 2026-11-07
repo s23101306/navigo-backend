@@ -24,6 +24,20 @@ DEPARTMENTS = read_csv("departments.csv")
 LINKS = read_csv("facility_departments.csv")
 RULES = read_csv("symptom_department_rules.csv")
 
+# Only approved, facility-specific listing names belong in this separate overlay.
+# The SQL-derived name_zh and official_address_zh are NEVER overwritten.
+# This CSV is optional for backwards compatibility, but is required to activate
+# any new Maps listing aliases. Do not interpret name verification as entrance
+# or consultation-hours verification.
+LISTING_NAMES_PATH = DATA / "facility_listing_names.csv"
+FACILITY_LISTING_NAMES = read_csv("facility_listing_names.csv") if LISTING_NAMES_PATH.exists() else []
+FACILITY_LISTING_INDEX = {}
+for listing in FACILITY_LISTING_NAMES:
+    fid = listing.get("facility_id", "").strip()
+    if not fid or fid in FACILITY_LISTING_INDEX:
+        raise ValueError("Missing or duplicate facility ID in facility_listing_names.csv")
+    FACILITY_LISTING_INDEX[fid] = listing
+
 # Facility type is derived from the institution identifier and registered name.
 # This file does not contain an explicit official facility_type field; type labels
 # are UI grouping candidates rather than a separately verified NHIA contract tier.
@@ -52,8 +66,10 @@ FACILITY_TYPE_COUNTS = {
 FACILITY_INDEX = {f["facility_id"]: f for f in FACILITIES}
 DEPT_INDEX = {d["department_code"]: d for d in DEPARTMENTS}
 DEPT_FACILITIES = defaultdict(set)
+FACILITY_DEPT_CODES = defaultdict(set)
 for relation in LINKS:
     DEPT_FACILITIES[relation["department_code"]].add(relation["facility_id"])
+    FACILITY_DEPT_CODES[relation["facility_id"]].add(relation["department_code"])
 SYMPTOMS = {r["symptom_id"]: r for r in RULES}
 
 
