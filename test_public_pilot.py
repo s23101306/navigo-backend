@@ -23,7 +23,7 @@ def test_post_without_location_keeps_all_facilities_in_results():
     assert r.status_code == 200
     body = r.json()
     assert body["distance_ranking_enabled"] is False
-    assert body["total"] == 78
+    assert body["total"] == 79
     assert body["distance_unavailable_match_count"] >= 0
     assert r.headers["cache-control"] == "no-store"
 
@@ -56,3 +56,32 @@ def test_cors_preflight_accepts_post_from_local_dev_origin():
     })
     assert r.status_code == 200, r.text
     assert r.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_pinay_derma_now_only_recommended_for_dermatology():
+    acne = client.get("/api/recommendations", params={
+        "symptoms": "acne", "search": "3507310235", "page_size": 100
+    })
+    assert acne.status_code == 200
+    body = acne.json()
+    assert body["total"] == 1
+    row = body["items"][0]
+    assert row["facility_id"] == "3507310235"
+    assert row["name_en_display"] == "Pinay Derma Clinic"
+    assert "11" in row["matched_department_codes"]
+    assert row["specialty_evidence_level"].startswith("NAVIGO_MANUAL_")
+
+    fever = client.get("/api/recommendations", params={
+        "symptoms": "fever", "search": "3507310235"
+    })
+    assert fever.status_code == 200
+    assert fever.json()["total"] == 0
+
+
+def test_ase_employee_clinic_excluded_from_public_results():
+    for symptom in ("fever", "cough", "acne"):
+        response = client.get("/api/recommendations", params={
+            "symptoms": symptom, "search": "3402040512"
+        })
+        assert response.status_code == 200
+        assert response.json()["total"] == 0
