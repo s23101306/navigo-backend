@@ -47,6 +47,22 @@ class NavigoDataTests(unittest.TestCase):
             else:
                 self.assertIsNone(coords)
 
+    def test_only_pinay_uses_app_dermatology_override(self):
+        from engine import DEPT_FACILITIES, FACILITY_DEPT_CODES
+        pinay = "3507310235"
+        self.assertIn(pinay, DEPT_FACILITIES["11"])
+        self.assertNotIn(pinay, DEPT_FACILITIES["01"])
+        self.assertEqual(FACILITY_DEPT_CODES[pinay], {"11"})
+        self.assertEqual(
+            [r for r in LINKS if r["facility_id"] == pinay],
+            [{"facility_id": pinay, "department_code": "11", "department_name_zh": "皮膚科"}],
+        )
+
+    def test_employee_office_not_in_public_recommendations(self):
+        from engine import DEPT_FACILITIES
+        self.assertIn("3402040512", FACILITY_INDEX)  # source data preserved
+        self.assertTrue(all("3402040512" not in ids for ids in DEPT_FACILITIES.values()))
+
     def test_haversine_distance(self):
         self.assertAlmostEqual(haversine_km(22.0, 120.0, 22.0, 120.0), 0.0, places=8)
         # One degree of latitude is approximately 111.2 km.

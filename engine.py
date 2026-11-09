@@ -24,6 +24,18 @@ DEPARTMENTS = read_csv("departments.csv")
 LINKS = read_csv("facility_departments.csv")
 RULES = read_csv("symptom_department_rules.csv")
 
+# NAVIGO APP-ONLY override (2026-11-09): do not modify the NHIA-derived CSV.
+# Pinay Derma/媄仁診所 is still officially registered under Family Medicine (01).
+# At the project's request, its *effective Navigo recommendation category* is
+# Dermatology (11). This is NOT a claim that it is a registered dermatologist.
+PINAY_DERMA_FACILITY_ID = "3507310235"
+ASE_EMPLOYEE_OFFICE_ID = "3402040512"
+_PINAY_SOURCE_LINKS = [r for r in LINKS if r["facility_id"] == PINAY_DERMA_FACILITY_ID]
+if len(_PINAY_SOURCE_LINKS) != 1 or _PINAY_SOURCE_LINKS[0]["department_code"] != "01":
+    raise ValueError("Pinay Derma source specialty changed; review the manual override")
+_PINAY_SOURCE_LINKS[0]["department_code"] = "11"
+_PINAY_SOURCE_LINKS[0]["department_name_zh"] = "皮膚科"
+
 # Only approved, facility-specific listing names belong in this separate overlay.
 # The SQL-derived name_zh and official_address_zh are NEVER overwritten.
 # This CSV is optional for backwards compatibility, but is required to activate
@@ -68,6 +80,10 @@ DEPT_INDEX = {d["department_code"]: d for d in DEPARTMENTS}
 DEPT_FACILITIES = defaultdict(set)
 FACILITY_DEPT_CODES = defaultdict(set)
 for relation in LINKS:
+    # ASE is an employee medical office, not a public student-facing option.
+    # Keep its source record, but exclude it from every recommendation index.
+    if relation["facility_id"] == ASE_EMPLOYEE_OFFICE_ID:
+        continue
     DEPT_FACILITIES[relation["department_code"]].add(relation["facility_id"])
     FACILITY_DEPT_CODES[relation["facility_id"]].add(relation["department_code"])
 SYMPTOMS = {r["symptom_id"]: r for r in RULES}
