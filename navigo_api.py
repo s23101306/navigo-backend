@@ -73,6 +73,9 @@ def _localize_facility(
     listing = engine.FACILITY_LISTING_INDEX.get(facility["facility_id"], {})
     maps_listing_name_zh = listing.get("maps_display_name_zh", "").strip()
     provisional_display_name_en = listing.get("provisional_display_name_en", "").strip()
+    # Business name is NOT an official English registration or specialty proof.
+    if facility["facility_id"] == engine.PINAY_DERMA_FACILITY_ID:
+        provisional_display_name_en = "Pinay Derma Clinic"
     maps_listing_url = listing.get("maps_listing_url", "").strip()
     coords = engine.get_facility_coordinates(facility)
     latitude, longitude = coords if coords is not None else (None, None)
@@ -107,7 +110,9 @@ def _localize_facility(
         "name_en": name_en or None,
         "name_en_display": provisional_display_name_en or name_en or None,
         "name_en_display_status": (
-            "PROVISIONAL_ENGLISH_TRANSLATION" if provisional_display_name_en
+            "BUSINESS_NAME_NOT_OFFICIAL_ENGLISH"
+            if facility["facility_id"] == engine.PINAY_DERMA_FACILITY_ID
+            else "PROVISIONAL_ENGLISH_TRANSLATION" if provisional_display_name_en
             else facility.get("english_name_status", "")
         ),
         "google_maps_listing_name_zh": maps_listing_name_zh or None,
@@ -123,9 +128,16 @@ def _localize_facility(
         "matched_specialties": [specialty_detail(code) for code in matched_codes],
         "other_listed_specialties": [specialty_detail(code) for code in listed_codes if code not in matched_codes],
         "all_listed_specialties": [specialty_detail(code) for code in listed_codes],
-        "specialty_evidence_level": "NAVIGO_DIRECTORY_LISTED_NOT_CURRENT_SERVICE_VERIFIED",
+        "specialty_evidence_level": (
+            "NAVIGO_MANUAL_CATEGORY_OVERRIDE_NOT_NHIA_REGISTERED_SPECIALTY"
+            if facility["facility_id"] == engine.PINAY_DERMA_FACILITY_ID
+            else "NAVIGO_DIRECTORY_LISTED_NOT_CURRENT_SERVICE_VERIFIED"
+        ),
         "specialty_notice": (
-            "Facility name may emphasize one specialty, but multiple specialties can be "
+            "Navigo groups Pinay Derma under Dermatology for discovery. Its public "
+            "registration lists Family Medicine. Confirm dermatology services before visiting."
+            if facility["facility_id"] == engine.PINAY_DERMA_FACILITY_ID
+            else "Facility name may emphasize one specialty, but multiple specialties can be "
             "listed. Confirm the relevant specialist's current consultation schedule "
             "before visiting."
         ),
