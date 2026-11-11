@@ -76,6 +76,11 @@ class NavigoDataTests(unittest.TestCase):
         detail = _localize_facility(FACILITY_INDEX[fid], "en", [], [])
         self.assertEqual([x["department_code"] for x in detail["all_listed_specialties"]], ["04"])
         self.assertEqual(len(detail["provider_advertised_services"]), 4)
+        self.assertIn("Internal Medicine", detail["provider_clinical_focus"]["name_en"])
+        self.assertEqual(
+            detail["provider_clinical_focus"]["evidence_type"],
+            "PROVIDER_WEBSITE_ADVERTISED_NOT_NHIA_REGISTERED",
+        )
         self.assertIn("clinic advertises adult", detail["provider_services_notice"].lower())
         self.assertEqual(detail["provider_services_review_date"], "2026-11-11")
         # Clinic-advertised care is NOT an extra NHIA-listed specialty or routing code.
