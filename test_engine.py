@@ -58,6 +58,24 @@ class NavigoDataTests(unittest.TestCase):
             [{"facility_id": pinay, "department_code": "11", "department_name_zh": "皮膚科"}],
         )
 
+    def test_hsing_tang_registered_pediatrics_not_internal_medicine(self):
+        # Audit: official NHIA extract 2026-10-07 (institution 3507350864)
+        # and Nov-2026 NHIA-derived listings both say 04 Pediatrics.
+        # Advertised cardiology/metabolism services are NOT registry codes.
+        from engine import FACILITY_DEPT_CODES, DEPT_FACILITIES
+        fid = "3507350864"
+        self.assertIn(fid, FACILITY_INDEX)
+        self.assertEqual(FACILITY_DEPT_CODES[fid], {"04"})
+        self.assertIn(fid, DEPT_FACILITIES["04"])
+        self.assertNotIn(fid, DEPT_FACILITIES["02"])
+        self.assertEqual(
+            [r for r in LINKS if r["facility_id"] == fid],
+            [{"facility_id": fid, "department_code": "04", "department_name_zh": "兒科"}],
+        )
+        from navigo_api import _localize_facility
+        detail = _localize_facility(FACILITY_INDEX[fid], "en", [], [])
+        self.assertEqual([x["department_code"] for x in detail["all_listed_specialties"]], ["04"])
+
     def test_employee_office_not_in_public_recommendations(self):
         from engine import DEPT_FACILITIES
         self.assertIn("3402040512", FACILITY_INDEX)  # source data preserved
