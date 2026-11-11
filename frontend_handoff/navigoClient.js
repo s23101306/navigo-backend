@@ -33,7 +33,7 @@ export async function getNavigoSymptoms(lang = "en") {
 }
 
 export async function getNavigoRecommendations({
-  symptomIds, lang = "en", origin = null, page = 1, pageSize = 25, search = ""
+  symptomIds, lang = "en", origin = null, district = null, page = 1, pageSize = 25, search = ""
 }) {
   if (!Array.isArray(symptomIds) || !symptomIds.length) {
     throw new Error("Choose at least one symptom.");
@@ -48,6 +48,7 @@ export async function getNavigoRecommendations({
       symptom_ids: symptomIds,
       lang,
       search,
+      ...(district ? { district } : {}),
       page,
       page_size: pageSize,
       ...(origin ? origin : {})
