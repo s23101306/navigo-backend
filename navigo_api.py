@@ -93,6 +93,19 @@ def _localize_facility(
             "name_zh": department.get("department_name_zh", ""),
         }
 
+    # Facility-specific information from the clinic's own website, kept
+    # SEPARATE from the NHIA-registered department codes and routing rules.
+    # Published services do not guarantee today's staffing or appointment availability.
+    provider_advertised_services = (
+        [
+            {"name_en": "Diabetes and metabolic care", "name_zh": "糖尿病與新陳代謝照護"},
+            {"name_en": "Cardiovascular and blood-pressure care", "name_zh": "心血管與高血壓照護"},
+            {"name_en": "Thyroid conditions", "name_zh": "甲狀腺疾病照護"},
+            {"name_en": "Chronic disease management", "name_zh": "慢性病整合照護"},
+        ]
+        if facility["facility_id"] == "3507350864" else []
+    )
+
     return {
         "facility_id": facility["facility_id"],
         "facility_type": engine.facility_type(facility),
@@ -130,6 +143,21 @@ def _localize_facility(
         "matched_specialties": [specialty_detail(code) for code in matched_codes],
         "other_listed_specialties": [specialty_detail(code) for code in listed_codes if code not in matched_codes],
         "all_listed_specialties": [specialty_detail(code) for code in listed_codes],
+        "provider_advertised_services": provider_advertised_services,
+        "provider_services_source_url": (
+            "https://www.jennliang-hsingtang-clinic.com/%E9%97%9C%E6%96%BC%E5%BF%83%E7%B3%96"
+            if provider_advertised_services else None
+        ),
+        "provider_services_review_date": (
+            "2026-11-11" if provider_advertised_services else None
+        ),
+        "provider_services_notice": (
+            "The clinic advertises adult chronic-disease, cardiometabolic and thyroid care. "
+            "NHIA-listed department is Pediatrics (04). Physician credentials and services "
+            "do not imply an additional NHIA registration; confirm the specific physician "
+            "and today's availability before visiting."
+            if provider_advertised_services else None
+        ),
         "specialty_evidence_level": (
             "NAVIGO_MANUAL_CATEGORY_OVERRIDE_NOT_NHIA_REGISTERED_SPECIALTY"
             if facility["facility_id"] == engine.PINAY_DERMA_FACILITY_ID
