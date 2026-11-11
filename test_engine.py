@@ -76,7 +76,8 @@ class NavigoDataTests(unittest.TestCase):
         detail = _localize_facility(FACILITY_INDEX[fid], "en", [], [])
         self.assertEqual([x["department_code"] for x in detail["all_listed_specialties"]], ["04"])
         self.assertEqual(len(detail["provider_advertised_services"]), 4)
-        self.assertIn("Internal Medicine", detail["provider_clinical_focus"]["name_en"])
+        self.assertEqual(detail["provider_clinical_focus"]["name_en"], "Internal Medicine & Metabolic Care")
+        self.assertEqual(detail["provider_website_url"], "https://www.jennliang-hsingtang-clinic.com/team")
         self.assertEqual(
             detail["provider_clinical_focus"]["evidence_type"],
             "PROVIDER_WEBSITE_ADVERTISED_NOT_NHIA_REGISTERED",
@@ -85,6 +86,15 @@ class NavigoDataTests(unittest.TestCase):
         self.assertEqual(detail["provider_services_review_date"], "2026-11-11")
         # Clinic-advertised care is NOT an extra NHIA-listed specialty or routing code.
         self.assertEqual([x["department_code"] for x in detail["all_listed_specialties"]], ["04"])
+
+    def test_pinay_registered_specialty_is_distinguished_from_manual_navigo_category(self):
+        from navigo_api import _localize_facility
+        fid = "3507310235"
+        detail = _localize_facility(FACILITY_INDEX[fid], "en", [], [])
+        self.assertEqual([x["department_code"] for x in detail["all_listed_specialties"]], ["11"])
+        self.assertEqual([x["department_code"] for x in detail["nhia_registered_specialties"]], ["01"])
+        self.assertEqual(detail["specialty_evidence_level"],
+                         "NAVIGO_MANUAL_CATEGORY_OVERRIDE_NOT_NHIA_REGISTERED_SPECIALTY")
 
     def test_employee_office_not_in_public_recommendations(self):
         from engine import DEPT_FACILITIES
