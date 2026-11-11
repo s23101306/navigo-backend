@@ -84,6 +84,10 @@ def _localize_facility(
     # of current doctors, opening hours, appointments, or clinic accreditation.
     listed_codes = sorted(engine.FACILITY_DEPT_CODES.get(facility["facility_id"], set()))
     matched_codes = [code for code in matched_depts if code in listed_codes]
+    # Explicit official NHIA source category for the one manually overridden
+    # Navigo facility. Never present the discovery code 11 as NHIA registration.
+    nhia_codes = (["01"] if facility["facility_id"] == engine.PINAY_DERMA_FACILITY_ID
+                  else listed_codes)
 
     def specialty_detail(code):
         department = engine.DEPT_INDEX.get(code, {})
@@ -143,12 +147,17 @@ def _localize_facility(
         "matched_specialties": [specialty_detail(code) for code in matched_codes],
         "other_listed_specialties": [specialty_detail(code) for code in listed_codes if code not in matched_codes],
         "all_listed_specialties": [specialty_detail(code) for code in listed_codes],
+        "nhia_registered_specialties": [specialty_detail(code) for code in nhia_codes],
         "provider_advertised_services": provider_advertised_services,
         # Human-readable *clinical focus*, not an NHIA registry specialty or matching code.
         "provider_clinical_focus": (
-            {"name_en": "Internal Medicine / Endocrinology and Metabolic Care",
-             "name_zh": "內科／內分泌與新陳代謝照護",
+            {"name_en": "Internal Medicine & Metabolic Care",
+             "name_zh": "內科與新陳代謝照護",
              "evidence_type": "PROVIDER_WEBSITE_ADVERTISED_NOT_NHIA_REGISTERED"}
+            if provider_advertised_services else None
+        ),
+        "provider_website_url": (
+            "https://www.jennliang-hsingtang-clinic.com/team"
             if provider_advertised_services else None
         ),
         "provider_services_source_url": (
