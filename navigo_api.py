@@ -98,7 +98,7 @@ def _localize_facility(
     # Published services do not guarantee today's staffing or appointment availability.
     provider_advertised_services = (
         [
-            {"name_en": "Diabetes and metabolic care", "name_zh": "糖尿病與新陳代謝照護"},
+            {"name_en": "Internal Medicine / Endocrinology and Metabolic Care", "name_zh": "內科／內分泌與新陳代謝照護"},
             {"name_en": "Cardiovascular and blood-pressure care", "name_zh": "心血管與高血壓照護"},
             {"name_en": "Thyroid conditions", "name_zh": "甲狀腺疾病照護"},
             {"name_en": "Chronic disease management", "name_zh": "慢性病整合照護"},
@@ -144,6 +144,13 @@ def _localize_facility(
         "other_listed_specialties": [specialty_detail(code) for code in listed_codes if code not in matched_codes],
         "all_listed_specialties": [specialty_detail(code) for code in listed_codes],
         "provider_advertised_services": provider_advertised_services,
+        # Human-readable *clinical focus*, not an NHIA registry specialty or matching code.
+        "provider_clinical_focus": (
+            {"name_en": "Internal Medicine / Endocrinology and Metabolic Care",
+             "name_zh": "內科／內分泌與新陳代謝照護",
+             "evidence_type": "PROVIDER_WEBSITE_ADVERTISED_NOT_NHIA_REGISTERED"}
+            if provider_advertised_services else None
+        ),
         "provider_services_source_url": (
             "https://www.jennliang-hsingtang-clinic.com/%E9%97%9C%E6%96%BC%E5%BF%83%E7%B3%96"
             if provider_advertised_services else None
