@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import engine
+from district_filter import normalize_district, registered_district
 
 app = FastAPI(
     title="Navigo Recommendation API",
@@ -95,6 +96,7 @@ def _localize_facility(
     return {
         "facility_id": facility["facility_id"],
         "facility_type": engine.facility_type(facility),
+        "district_zh": registered_district(facility),
         # The 'other' grouping includes some employee-only medical rooms,
         # pathology centers and other institutions whose direct patient
         # access is not established by this directory.
@@ -233,6 +235,7 @@ def recommendations(
     symptoms: str = Query(..., description="Comma-separated symptom IDs, e.g. skin_rash,acne"),
     lang: str = "en",
     search: str = "",
+    district: Optional[str] = Query(None, description="Strict district membership filter, e.g. 楠梓區 or Nanzi District. Unlike a distance origin, this excludes all other districts."),
     facility_type: Literal["all", "hospital", "clinic", "other"] = Query(
         "all", description="Filter before pagination: all, hospital, clinic, or other."
     ),
@@ -271,6 +274,18 @@ def recommendations(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    # District search is NOT the same as the location reference point.
+    # Fail closed for unknown district names; filter BEFORE pagination/counts.
+    try:
+        selected_district = normalize_district(district)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if selected_district is not None:
+        matches = [
+            row for row in matches
+            if registered_district(row["facility"]) == selected_district
+        ]
 
     # Search both English and Chinese display fields, plus the stable facility ID.
     needle = search.strip().casefold()
@@ -317,6 +332,8 @@ def recommendations(
     return {
         "selected_symptom_ids": ids,
         "facility_type": facility_type,
+        "selected_district_zh": selected_district,
+        "district_filter_enabled": selected_district is not None,
         "matched_departments": matched_departments,
         "total": count,
         "page": page,
@@ -355,6 +372,7 @@ class RecommendationRequest(BaseModel):
     symptom_ids: list[str] = Field(min_length=1, max_length=27)
     lang: str = "en"
     search: str = Field(default="", max_length=200)
+    district: Optional[str] = Field(default=None, max_length=80)
     facility_type: Literal["all", "hospital", "clinic", "other"] = "all"
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=25, ge=1, le=100)
@@ -371,6 +389,7 @@ def recommendations_query(payload: RecommendationRequest):
         symptoms=",".join(payload.symptom_ids),
         lang=payload.lang,
         search=payload.search,
+        district=payload.district,
         facility_type=payload.facility_type,
         page=payload.page,
         page_size=payload.page_size,
