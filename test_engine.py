@@ -75,6 +75,11 @@ class NavigoDataTests(unittest.TestCase):
         from navigo_api import _localize_facility
         detail = _localize_facility(FACILITY_INDEX[fid], "en", [], [])
         self.assertEqual([x["department_code"] for x in detail["all_listed_specialties"]], ["04"])
+        self.assertEqual(len(detail["provider_advertised_services"]), 4)
+        self.assertIn("clinic advertises adult", detail["provider_services_notice"].lower())
+        self.assertEqual(detail["provider_services_review_date"], "2026-11-11")
+        # Clinic-advertised care is NOT an extra NHIA-listed specialty or routing code.
+        self.assertEqual([x["department_code"] for x in detail["all_listed_specialties"]], ["04"])
 
     def test_employee_office_not_in_public_recommendations(self):
         from engine import DEPT_FACILITIES
