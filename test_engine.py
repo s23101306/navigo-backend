@@ -75,15 +75,15 @@ class NavigoDataTests(unittest.TestCase):
         from navigo_api import _localize_facility
         detail = _localize_facility(FACILITY_INDEX[fid], "en", [], [])
         self.assertEqual([x["department_code"] for x in detail["all_listed_specialties"]], ["04"])
-        self.assertEqual(len(detail["provider_advertised_services"]), 4)
+        self.assertEqual(len(detail["provider_advertised_services"]), 5)
         self.assertEqual(detail["provider_clinical_focus"]["name_en"], "Internal Medicine & Metabolic Care")
         self.assertEqual(detail["provider_website_url"], "https://www.jennliang-hsingtang-clinic.com/team")
         self.assertEqual(
             detail["provider_clinical_focus"]["evidence_type"],
             "PROVIDER_WEBSITE_ADVERTISED_NOT_NHIA_REGISTERED",
         )
-        self.assertIn("clinic advertises adult", detail["provider_services_notice"].lower())
-        self.assertEqual(detail["provider_services_review_date"], "2026-11-11")
+        self.assertIn("provider-published services", detail["provider_services_notice"].lower())
+        self.assertEqual(detail["provider_services_review_date"], "2026-11-16")
         # Clinic-advertised care is NOT an extra NHIA-listed specialty or routing code.
         self.assertEqual([x["department_code"] for x in detail["all_listed_specialties"]], ["04"])
 
