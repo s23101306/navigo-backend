@@ -88,6 +88,38 @@ for relation in LINKS:
     FACILITY_DEPT_CODES[relation["facility_id"]].add(relation["department_code"])
 SYMPTOMS = {r["symptom_id"]: r for r in RULES}
 
+# Source-linked provider information is a separate, small research enrichment layer.
+# It never mutates the NHIA extract, the 27 physician-reviewed navigation rules,
+# or the original facility and relationship counts.
+PROVIDER_CARE_INDEX = {}
+ADVERTISED_ONLY_FACILITIES = set()
+for record in read_csv("provider_advertised_care.csv"):
+    fid = record["facility_id"].strip()
+    name = FACILITY_INDEX.get(fid, {}).get("name_zh", "")
+    if len(fid) != 10 or not fid.isdigit() or fid not in FACILITY_INDEX or fid in PROVIDER_CARE_INDEX:
+        raise ValueError("Invalid, missing or duplicate facility in provider evidence: " + fid)
+    if fid == ASE_EMPLOYEE_OFFICE_ID or "員工醫務室" in name or "公司醫務室" in name:
+        raise ValueError("Employee/company medical office not allowed in provider evidence: " + fid)
+    if record["evidence_level"] != "PROVIDER_FIRST_PARTY":
+        raise ValueError("Provider evidence must be checked against a first-party provider page: " + fid)
+    if not all(record[k].startswith("https://") for k in ("provider_website_url", "service_evidence_url")):
+        raise ValueError("Provider evidence must have HTTPS source URLs: " + fid)
+    english = [x.strip() for x in record["services_en"].split(";") if x.strip()]
+    chinese = [x.strip() for x in record["services_zh"].split(";") if x.strip()]
+    if len(english) != len(chinese):
+        raise ValueError("Provider service translations must align: " + fid)
+    allowed = {x.strip() for x in record["reviewed_symptom_ids"].split(";") if x.strip()}
+    if not allowed.issubset(SYMPTOMS):
+        raise ValueError("Provider-listed rule ID is unknown: " + fid)
+    if record["matching_policy"] not in {"DIRECTORY_FALLBACK", "ADVERTISED_ONLY"}:
+        raise ValueError("Unrecognized reviewed provider matching policy: " + fid)
+    if record["matching_policy"] == "ADVERTISED_ONLY" and not allowed:
+        raise ValueError("Advertised-only facility requires reviewed evidence-supported symptom IDs: " + fid)
+    PROVIDER_CARE_INDEX[fid] = record
+    if record["matching_policy"] == "ADVERTISED_ONLY":
+        ADVERTISED_ONLY_FACILITIES.add(fid)
+
+
 
 def _finite_float(value):
     try:
@@ -150,24 +182,12 @@ def _validate_origin(origin_latitude, origin_longitude):
 
 
 def recommend(symptom_id, search_text="", limit=50):
-    """Single-symptom department match; no distance sort unless using recommend_multiple."""
+    """Single-symptom compatibility helper using the same reviewed provider policy."""
     rule = SYMPTOMS.get(symptom_id)
     if rule is None:
         raise ValueError("Unknown symptom")
-    department_code = rule["department_code"]
-    facilities = [
-        FACILITY_INDEX[fid]
-        for fid in DEPT_FACILITIES[department_code]
-        if fid in FACILITY_INDEX
-    ]
-    if search_text.strip():
-        needle = search_text.strip().casefold()
-        facilities = [
-            f for f in facilities
-            if needle in (f["name_zh"] + " " + f["official_address_zh"]).casefold()
-        ]
-    facilities.sort(key=lambda f: (f["name_zh"], f["facility_id"]))
-    return rule, facilities[:limit], len(facilities)
+    _, rows, total = recommend_multiple([symptom_id], search_text=search_text, limit=limit)
+    return rule, [row["facility"] for row in rows], total
 
 
 def recommend_multiple(
@@ -194,13 +214,29 @@ def recommend_multiple(
         raise ValueError("Unknown symptom: " + ", ".join(invalid))
 
     selected_rules = [SYMPTOMS[sid] for sid in ids]
-    match_index = defaultdict(lambda: {"symptoms": set(), "departments": set()})
+    match_index = defaultdict(lambda: {
+        "symptoms": set(), "departments": set(), "provider_symptoms": set()
+    })
     for rule in selected_rules:
         code = rule["department_code"]
         for fid in DEPT_FACILITIES[code]:
-            if fid in FACILITY_INDEX:
+            if fid in FACILITY_INDEX and fid not in ADVERTISED_ONLY_FACILITIES:
+                # Directory-based matching remains provisional where provider
+                # service information is missing or not exhaustive.
                 match_index[fid]["symptoms"].add(rule["symptom_id"])
                 match_index[fid]["departments"].add(code)
+
+    # A FIRST-PARTY website with an explicitly reviewed symptom mapping may
+    # override the old NHIA-only assumption for that exact facility.
+    # This is evidence of advertised services, NOT proof of current doctor
+    # availability, diagnosis, or a new clinical rule.
+    for fid, provider in PROVIDER_CARE_INDEX.items():
+        published_ids = set(provider["reviewed_symptom_ids"].split(";")) - {""}
+        for sid in ids:
+            if sid in published_ids:
+                match_index[fid]["symptoms"].add(sid)
+                match_index[fid]["departments"].add(SYMPTOMS[sid]["department_code"])
+                match_index[fid]["provider_symptoms"].add(sid)
 
     needle = search_text.strip().casefold()
     rows = []
@@ -220,6 +256,7 @@ def recommend_multiple(
             "facility": facility,
             "matched_symptom_ids": sorted(match["symptoms"], key=ids.index),
             "matched_department_codes": sorted(match["departments"]),
+            "provider_matched_symptom_ids": sorted(match["provider_symptoms"], key=ids.index),
             "match_count": len(match["symptoms"]),
             "distance_km": distance,
         })
