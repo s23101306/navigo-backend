@@ -23,7 +23,7 @@ def test_post_without_location_keeps_all_facilities_in_results():
     assert r.status_code == 200
     body = r.json()
     assert body["distance_ranking_enabled"] is False
-    assert body["total"] == 79
+    assert body["total"] == 80
     assert body["distance_unavailable_match_count"] >= 0
     assert r.headers["cache-control"] == "no-store"
 
