@@ -68,6 +68,7 @@ def _localize_facility(
     matched_symptoms: list[str],
     matched_depts: list[str],
     distance_km: Optional[float] = None,
+    provider_matched_symptoms: Optional[list[str]] = None,
 ) -> dict:
     name_en = facility.get("name_en", "").strip()
     name_zh = facility.get("name_zh", "").strip()
@@ -97,18 +98,32 @@ def _localize_facility(
             "name_zh": department.get("department_name_zh", ""),
         }
 
-    # Facility-specific information from the clinic's own website, kept
-    # SEPARATE from the NHIA-registered department codes and routing rules.
-    # Published services do not guarantee today's staffing or appointment availability.
-    provider_advertised_services = (
-        [
-            {"name_en": "Internal Medicine / Endocrinology and Metabolic Care", "name_zh": "內科／內分泌與新陳代謝照護"},
-            {"name_en": "Cardiovascular and blood-pressure care", "name_zh": "心血管與高血壓照護"},
-            {"name_en": "Thyroid conditions", "name_zh": "甲狀腺疾病照護"},
-            {"name_en": "Chronic disease management", "name_zh": "慢性病整合照護"},
-        ]
-        if facility["facility_id"] == "3507350864" else []
+    # Provider website research is a separate, source-linked overlay.
+    # These fields never change the 27 symptom rules or NHIA registration.
+    provider = engine.PROVIDER_CARE_INDEX.get(facility["facility_id"], {})
+    advertised_en = [x.strip() for x in provider.get("services_en", "").split(";") if x.strip()]
+    advertised_zh = [x.strip() for x in provider.get("services_zh", "").split(";") if x.strip()]
+    provider_advertised_services = [
+        {"name_en": en, "name_zh": zh}
+        for en, zh in zip(advertised_en, advertised_zh)
+    ]
+    provider_focus = (
+        {
+            "name_en": provider["care_focus_en"],
+            "name_zh": provider["care_focus_zh"],
+            "evidence_type": "PROVIDER_WEBSITE_ADVERTISED_NOT_NHIA_REGISTERED",
+        }
+        if provider.get("care_focus_en") and provider.get("care_focus_zh") else None
     )
+    verified_symptom_ids = provider_matched_symptoms or []
+    provider_department_codes = {
+        engine.SYMPTOMS[sid]["department_code"]
+        for sid in verified_symptom_ids if sid in engine.SYMPTOMS
+    }
+    matched_codes = [
+        code for code in matched_depts
+        if code in listed_codes or code in provider_department_codes
+    ]
 
     return {
         "facility_id": facility["facility_id"],
@@ -149,30 +164,32 @@ def _localize_facility(
         "all_listed_specialties": [specialty_detail(code) for code in listed_codes],
         "nhia_registered_specialties": [specialty_detail(code) for code in nhia_codes],
         "provider_advertised_services": provider_advertised_services,
-        # Human-readable *clinical focus*, not an NHIA registry specialty or matching code.
-        "provider_clinical_focus": (
-            {"name_en": "Internal Medicine & Metabolic Care",
-             "name_zh": "內科與新陳代謝照護",
-             "evidence_type": "PROVIDER_WEBSITE_ADVERTISED_NOT_NHIA_REGISTERED"}
-            if provider_advertised_services else None
-        ),
-        "provider_website_url": (
-            "https://www.jennliang-hsingtang-clinic.com/team"
-            if provider_advertised_services else None
-        ),
-        "provider_services_source_url": (
-            "https://www.jennliang-hsingtang-clinic.com/%E9%97%9C%E6%96%BC%E5%BF%83%E7%B3%96"
-            if provider_advertised_services else None
-        ),
-        "provider_services_review_date": (
-            "2026-11-11" if provider_advertised_services else None
-        ),
+        "provider_clinical_focus": provider_focus,
+        "provider_website_url": provider.get("provider_website_url") or None,
+        "website_url": provider.get("provider_website_url") or None,
+        "phone": provider.get("verified_phone") or None,
+        "provider_services_source_url": provider.get("service_evidence_url") or None,
+        "provider_services_review_date": provider.get("verified_on") or None,
         "provider_services_notice": (
-            "The clinic advertises adult chronic-disease, cardiometabolic and thyroid care. "
-            "NHIA-listed department is Pediatrics (04). Physician credentials and services "
-            "do not imply an additional NHIA registration; confirm the specific physician "
-            "and today's availability before visiting."
-            if provider_advertised_services else None
+            "Based on provider-published services, not confirmation of current "
+            "doctor staffing, appointment availability, or an NHIA-registered specialty."
+            if provider else None
+        ),
+        "provider_source_grade": provider.get("evidence_level") or None,
+        "provider_reviewed_symptom_ids": sorted(set(
+            x for x in provider.get("reviewed_symptom_ids", "").split(";") if x
+        )),
+        "provider_matched_symptom_ids": verified_symptom_ids,
+        "recommendation_evidence_level": (
+            "PROVIDER_ADVERTISED_SERVICE_MATCH"
+            if verified_symptom_ids else "NHIA_DIRECTORY_DEPARTMENT_MATCH_NOT_PROVIDER_VERIFIED"
+        ),
+        "service_match_notice": (
+            "The provider's published services support the selected concern. "
+            "This is not a diagnosis or confirmation of same-day service."
+            if verified_symptom_ids else
+            "This result comes from the NHIA-derived department directory; "
+            "the clinic's currently advertised care for this symptom is not independently confirmed."
         ),
         "specialty_evidence_level": (
             "NAVIGO_MANUAL_CATEGORY_OVERRIDE_NOT_NHIA_REGISTERED_SPECIALTY"
@@ -403,6 +420,7 @@ def recommendations(
                 row["matched_symptom_ids"],
                 row["matched_department_codes"],
                 row["distance_km"],
+                row.get("provider_matched_symptom_ids", []),
             )
             for row in chosen
         ],
