@@ -77,12 +77,20 @@ FACILITY_TYPE_COUNTS = {
 
 FACILITY_INDEX = {f["facility_id"]: f for f in FACILITIES}
 DEPT_INDEX = {d["department_code"]: d for d in DEPARTMENTS}
+
+# Explicitly restricted medical offices are not public student destinations.
+# Exclude them from recommendation indices, NOT from original facility/department
+# sources. Ambiguous corporate names require further evidence, not guessing.
+RESTRICTED_PUBLIC_PATTERNS = ("醫務室", "員工診所", "職員診所", "員工健康中心")
+PUBLIC_RECOMMENDATION_EXCLUSIONS = {
+    f["facility_id"] for f in FACILITIES
+    if (f["facility_id"] == ASE_EMPLOYEE_OFFICE_ID
+        or any(p in f["name_zh"] for p in RESTRICTED_PUBLIC_PATTERNS))
+}
 DEPT_FACILITIES = defaultdict(set)
 FACILITY_DEPT_CODES = defaultdict(set)
 for relation in LINKS:
-    # ASE is an employee medical office, not a public student-facing option.
-    # Keep its source record, but exclude it from every recommendation index.
-    if relation["facility_id"] == ASE_EMPLOYEE_OFFICE_ID:
+    if relation["facility_id"] in PUBLIC_RECOMMENDATION_EXCLUSIONS:
         continue
     DEPT_FACILITIES[relation["department_code"]].add(relation["facility_id"])
     FACILITY_DEPT_CODES[relation["facility_id"]].add(relation["department_code"])
@@ -98,7 +106,7 @@ for record in read_csv("provider_advertised_care.csv"):
     name = FACILITY_INDEX.get(fid, {}).get("name_zh", "")
     if len(fid) != 10 or not fid.isdigit() or fid not in FACILITY_INDEX or fid in PROVIDER_CARE_INDEX:
         raise ValueError("Invalid, missing or duplicate facility in provider evidence: " + fid)
-    if fid == ASE_EMPLOYEE_OFFICE_ID or "員工醫務室" in name or "公司醫務室" in name:
+    if fid in PUBLIC_RECOMMENDATION_EXCLUSIONS:
         raise ValueError("Employee/company medical office not allowed in provider evidence: " + fid)
     if record["evidence_level"] != "PROVIDER_FIRST_PARTY":
         raise ValueError("Provider evidence must be checked against a first-party provider page: " + fid)
