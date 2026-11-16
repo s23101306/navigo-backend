@@ -61,7 +61,7 @@ def test_chen_jiawei_clinic_specific_advertised_care_is_visible_for_acne():
 
 
 def test_contact_overlay_only_supplements_provider_specific_info():
-    assert len(engine.CONTACT_INDEX) == 6
+    assert len(engine.CONTACT_INDEX) == 16
     for fid, record in engine.CONTACT_INDEX.items():
         assert fid in engine.FACILITY_INDEX
         assert len(fid) == 10 and fid.isdigit()
