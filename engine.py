@@ -150,6 +150,22 @@ for record in read_csv("provider_advertised_care.csv"):
     if record["matching_policy"] == "ADVERTISED_ONLY":
         ADVERTISED_ONLY_FACILITIES.add(fid)
 
+# Separately verified phone numbers. Contact evidence must NEVER be used to
+# infer specialty, match a symptom, claim a website, or change the official
+# NHIA address. The index is keyed by the exact 10-digit NHIA facility ID.
+CONTACT_INDEX = {}
+for contact in read_csv("facility_verified_contacts.csv"):
+    fid = contact["facility_id"].strip()
+    if len(fid) != 10 or not fid.isdigit() or fid not in FACILITY_INDEX or fid in CONTACT_INDEX:
+        raise ValueError("Invalid or duplicate verified contact: " + fid)
+    if fid in PUBLIC_RECOMMENDATION_EXCLUSIONS:
+        raise ValueError("Employee-only clinic cannot be enriched as public: " + fid)
+    if not contact["source_url"].startswith("https://"):
+        raise ValueError("Missing HTTPS evidence for contact: " + fid)
+    phone = contact["verified_phone"].strip()
+    if not phone or not phone.startswith("07-") or len(phone) > 20:
+        raise ValueError("Invalid Kaohsiung phone format: " + fid)
+    CONTACT_INDEX[fid] = contact
 
 
 def _finite_float(value):
