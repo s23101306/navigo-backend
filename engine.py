@@ -167,6 +167,18 @@ for contact in read_csv("facility_verified_contacts.csv"):
         raise ValueError("Invalid Kaohsiung phone format: " + fid)
     CONTACT_INDEX[fid] = contact
 
+# Operating-status conflicts are warnings, NOT proof of closure. The source
+# directory is preserved, and patient-facing results should be cautious.
+OPERATING_REVIEW_INDEX = {}
+for flag in read_csv("facility_operating_review_flags.csv"):
+    fid = flag["facility_id"].strip()
+    if (fid not in FACILITY_INDEX or fid in OPERATING_REVIEW_INDEX
+            or flag["status"] not in {"CONTRACT_STATUS_CONFLICT", "IDENTITY_AND_CONTRACT_CONFLICT"}
+            or not flag["source_url"].startswith("https://")
+            or not flag["conflicting_source_url"].startswith("https://")):
+        raise ValueError("Invalid or ambiguous operating review record: " + fid)
+    OPERATING_REVIEW_INDEX[fid] = flag
+
 
 def _finite_float(value):
     try:
