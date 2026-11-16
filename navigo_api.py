@@ -181,7 +181,7 @@ def _localize_facility(
         "provider_services_review_date": provider.get("verified_on") or None,
         "provider_evidence_reference": provider.get("evidence_reference") or None,
         "provider_services_notice": (
-            "From the clinic's own advertised services; clinic staffing and appointment "
+            "Based on provider-published services; clinic staffing and appointment "
             "availability are not guaranteed."
             if provider_source_level == "PROVIDER_FIRST_PARTY" else
             "Based on a user-supplied storefront photo corroborated by a clinic directory; "
