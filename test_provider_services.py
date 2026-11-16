@@ -14,8 +14,8 @@ def query(symptoms, search):
     return r.json()
 
 
-def test_fifteen_source_linked_providers_and_no_company_clinics():
-    assert len(engine.PROVIDER_CARE_INDEX) == 15
+def test_sixteen_source_linked_providers_and_no_company_clinics():
+    assert len(engine.PROVIDER_CARE_INDEX) == 16
     assert "3402040512" not in engine.PROVIDER_CARE_INDEX
     assert len(engine.FACILITIES) == 2947
     assert len(engine.LINKS) == 3831
