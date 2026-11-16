@@ -185,6 +185,21 @@ def _localize_facility(
             engine.CONTACT_INDEX.get(facility["facility_id"], {}).get("source_url")
             or (provider.get("service_evidence_url") if provider.get("verified_phone") else None)
         ),
+        "operating_status_review": (
+            engine.OPERATING_REVIEW_INDEX.get(facility["facility_id"], {}).get("status")
+            or None
+        ),
+        "operating_status_notice": (
+            engine.OPERATING_REVIEW_INDEX.get(facility["facility_id"], {}).get(
+                "summary_zh" if lang == "zh" else "summary_en"
+            ) or None
+        ),
+        "operating_status_evidence_urls": [
+            link for link in (
+                engine.OPERATING_REVIEW_INDEX.get(facility["facility_id"], {}).get("source_url"),
+                engine.OPERATING_REVIEW_INDEX.get(facility["facility_id"], {}).get("conflicting_source_url"),
+            ) if link
+        ],
         "provider_services_source_url": provider.get("service_evidence_url") or None,
         "provider_services_review_date": provider.get("verified_on") or None,
         "provider_evidence_reference": provider.get("evidence_reference") or None,
