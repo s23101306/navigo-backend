@@ -173,7 +173,7 @@ OPERATING_REVIEW_INDEX = {}
 for flag in read_csv("facility_operating_review_flags.csv"):
     fid = flag["facility_id"].strip()
     if (fid not in FACILITY_INDEX or fid in OPERATING_REVIEW_INDEX
-            or flag["status"] not in {"CONTRACT_STATUS_CONFLICT", "IDENTITY_AND_CONTRACT_CONFLICT"}
+            or flag["status"] not in {"CONTRACT_STATUS_CONFLICT", "IDENTITY_AND_CONTRACT_CONFLICT", "BRAND_AFFILIATION_CONFLICT"}
             or not flag["source_url"].startswith("https://")
             or not flag["conflicting_source_url"].startswith("https://")):
         raise ValueError("Invalid or ambiguous operating review record: " + fid)
