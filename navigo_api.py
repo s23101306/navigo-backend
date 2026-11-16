@@ -102,6 +102,14 @@ def _localize_facility(
     # Provider website research is a separate, source-linked overlay.
     # These fields never change the 27 symptom rules or NHIA registration.
     provider = engine.PROVIDER_CARE_INDEX.get(facility["facility_id"], {})
+    current_nhia = engine.NHIA_CURRENT_CLINIC_INDEX.get(facility["facility_id"], {})
+    current_phone = current_nhia.get("nhia_phone", "").strip()
+    if current_phone.startswith("(07)"):
+        current_phone = "07-" + current_phone[4:]
+    current_services_zh = [
+        x.strip() for x in current_nhia.get("nhia_service_items", "").split(",")
+        if x.strip()
+    ]
     advertised_en = [x.strip() for x in provider.get("services_en", "").split(";") if x.strip()]
     advertised_zh = [x.strip() for x in provider.get("services_zh", "").split(";") if x.strip()]
     provider_advertised_services = [
@@ -177,13 +185,25 @@ def _localize_facility(
         "provider_website_url": provider.get("provider_website_url") or None,
         "website_url": provider.get("provider_website_url") or None,
         "phone": (
-            provider.get("verified_phone")
+            provider.get("verified_phone") or current_phone
             or engine.CONTACT_INDEX.get(facility["facility_id"], {}).get("verified_phone")
             or None
         ),
         "phone_evidence_url": (
-            engine.CONTACT_INDEX.get(facility["facility_id"], {}).get("source_url")
-            or (provider.get("service_evidence_url") if provider.get("verified_phone") else None)
+            provider.get("service_evidence_url") if provider.get("verified_phone") else
+            current_nhia.get("audit_source") if current_phone else
+            engine.CONTACT_INDEX.get(facility["facility_id"], {}).get("source_url") or None
+        ),
+        # Current NHI clinic services are *registered/program items*, not
+        # provider-advertised care or evidence of same-day clinical suitability.
+        "nhia_current_clinic_record_present": bool(current_nhia),
+        "nhia_current_clinic_record_date": current_nhia.get("checked_date") or None,
+        "nhia_current_services_zh": current_services_zh,
+        "nhia_current_contract_end_date": (
+            current_nhia.get("nhia_contract_end_or_closure") or None
+        ),
+        "nhia_current_record_source_url": (
+            current_nhia.get("audit_source") or None
         ),
         "operating_status_review": (
             engine.OPERATING_REVIEW_INDEX.get(facility["facility_id"], {}).get("status")
