@@ -1,0 +1,7 @@
+facility_id,verified_phone,source_url,verified_on,source_kind,notes
+"3502041860","07-3613709","https://www.tafm.org.tw/ehc-tafm/s/w/search_dir/search_dir/mapSearch/20/1?region=811","2026-11-16","PHYSICIAN_ASSOCIATION","Name+address+phone verified for 孫欲珍. Other older directory gives a different number; do not invent an official website."
+"3507310511","07-5911012","https://ma.olc.tw/institution/3507310511/","2026-11-16","NHIA_DERIVED_DIRECTORY","NHIA-derived registry and 2026 city preventive-care roster agree on the clinic and phone."
+"3507310673","07-3646655","https://www.tafm.org.tw/ehc-tafm/s/w/search_dir/search_dir/dir/13155","2026-11-16","PHYSICIAN_ASSOCIATION","Family medicine association names 洪銘謙診所 and same registered address."
+"3507310771","07-3639053","https://www.clinics.com.tw/hospital/3507310771","2026-11-16","NHIA_DERIVED_DIRECTORY","顏威裕診所 at 後昌路826; provider category not changed."
+"3507310235","07-3657800","https://www.tafm.org.tw/ehc-tafm/s/w/search_dir/search_dir/dir/13242","2026-11-16","PHYSICIAN_ASSOCIATION","媄仁診所. Provider website and dermatology services remain unverified by this phone source."
+"3507310315","07-3647696","https://www.mainpi.com/query?i=822","2026-11-16","PROVIDER_MAINTAINED_PAGE","陳嘉偉皮膚科診所 clinic-maintained notices."
