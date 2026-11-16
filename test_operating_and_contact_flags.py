@@ -3,16 +3,19 @@ import engine
 from navigo_api import _localize_facility
 
 
-def test_three_known_operating_conflicts_are_not_invented_closures():
+def test_eight_known_operating_conflicts_are_not_invented_closures():
     assert set(engine.OPERATING_REVIEW_INDEX) == {
-        "3507310217", "3507310539", "3507310600"
+        "3507310217", "3507310539", "3507310600",
+        "3507321550", "3507301558", "3502030527",
+        "3507010338", "3507010936",
     }
     for fid in engine.OPERATING_REVIEW_INDEX:
         f = engine.FACILITY_INDEX[fid]
         en = _localize_facility(f, "en", [], [])
         zh = _localize_facility(f, "zh", [], [])
         assert en["operating_status_review"] in {
-            "CONTRACT_STATUS_CONFLICT", "IDENTITY_AND_CONTRACT_CONFLICT"
+            "CONTRACT_STATUS_CONFLICT", "IDENTITY_AND_CONTRACT_CONFLICT",
+            "BRAND_AFFILIATION_CONFLICT"
         }
         assert len(en["operating_status_evidence_urls"]) == 2
         assert en["operating_status_notice"]
