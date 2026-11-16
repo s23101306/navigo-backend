@@ -11,6 +11,7 @@ from pathlib import Path
 from collections import Counter
 
 import engine
+from district_filter import registered_district
 
 FIELDS = [
     "facility_id", "registered_name_zh", "district_zh", "official_address_zh",
@@ -49,7 +50,7 @@ def rows():
         yield {
             "facility_id": fid,
             "registered_name_zh": facility["name_zh"],
-            "district_zh": facility["official_address_zh"][3:6] if len(facility["official_address_zh"]) >= 6 else "",
+            "district_zh": registered_district(facility),
             "official_address_zh": facility["official_address_zh"],
             "nhia_department_codes": ";".join(sorted(codes)),
             "code00_only": "YES" if codes == {"00"} else "NO",
