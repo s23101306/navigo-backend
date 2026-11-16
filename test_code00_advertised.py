@@ -79,11 +79,11 @@ def test_hongda_general_fever_and_advertised_gi_or_skin_are_separate():
         assert row["recommendation_evidence_level"] == "PROVIDER_ADVERTISED_SERVICE_MATCH"
 
 
-def test_xianglin_field_report_not_claimed_as_verified_provider_site():
+def test_xianglin_secondary_directory_not_conflated_with_good_shepherd():
     row = single("fever", "3502041888")
     assert row["provider_website_url"] is None
     assert row["provider_clinical_focus"] is None
-    assert row["provider_source_grade"] == "SECONDARY_DIRECTORY_WITH_USER_REPORT"
+    assert row["provider_source_grade"] == "SECONDARY_DIRECTORY_ONLY"
     assert "Maps" in row["provider_services_notice"]
 
 
