@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import engine
+from district_filter import normalize_district, registered_district
 
 app = FastAPI(
     title="Navigo Recommendation API",
@@ -67,6 +68,7 @@ def _localize_facility(
     matched_symptoms: list[str],
     matched_depts: list[str],
     distance_km: Optional[float] = None,
+    provider_matched_symptoms: Optional[list[str]] = None,
 ) -> dict:
     name_en = facility.get("name_en", "").strip()
     name_zh = facility.get("name_zh", "").strip()
@@ -83,6 +85,10 @@ def _localize_facility(
     # of current doctors, opening hours, appointments, or clinic accreditation.
     listed_codes = sorted(engine.FACILITY_DEPT_CODES.get(facility["facility_id"], set()))
     matched_codes = [code for code in matched_depts if code in listed_codes]
+    # Explicit official NHIA source category for the one manually overridden
+    # Navigo facility. Never present the discovery code 11 as NHIA registration.
+    nhia_codes = (["01"] if facility["facility_id"] == engine.PINAY_DERMA_FACILITY_ID
+                  else listed_codes)
 
     def specialty_detail(code):
         department = engine.DEPT_INDEX.get(code, {})
@@ -92,9 +98,37 @@ def _localize_facility(
             "name_zh": department.get("department_name_zh", ""),
         }
 
+    # Provider website research is a separate, source-linked overlay.
+    # These fields never change the 27 symptom rules or NHIA registration.
+    provider = engine.PROVIDER_CARE_INDEX.get(facility["facility_id"], {})
+    advertised_en = [x.strip() for x in provider.get("services_en", "").split(";") if x.strip()]
+    advertised_zh = [x.strip() for x in provider.get("services_zh", "").split(";") if x.strip()]
+    provider_advertised_services = [
+        {"name_en": en, "name_zh": zh}
+        for en, zh in zip(advertised_en, advertised_zh)
+    ]
+    provider_focus = (
+        {
+            "name_en": provider["care_focus_en"],
+            "name_zh": provider["care_focus_zh"],
+            "evidence_type": "PROVIDER_WEBSITE_ADVERTISED_NOT_NHIA_REGISTERED",
+        }
+        if provider.get("care_focus_en") and provider.get("care_focus_zh") else None
+    )
+    verified_symptom_ids = provider_matched_symptoms or []
+    provider_department_codes = {
+        engine.SYMPTOMS[sid]["department_code"]
+        for sid in verified_symptom_ids if sid in engine.SYMPTOMS
+    }
+    matched_codes = [
+        code for code in matched_depts
+        if code in listed_codes or code in provider_department_codes
+    ]
+
     return {
         "facility_id": facility["facility_id"],
         "facility_type": engine.facility_type(facility),
+        "district_zh": registered_district(facility),
         # The 'other' grouping includes some employee-only medical rooms,
         # pathology centers and other institutions whose direct patient
         # access is not established by this directory.
@@ -128,6 +162,35 @@ def _localize_facility(
         "matched_specialties": [specialty_detail(code) for code in matched_codes],
         "other_listed_specialties": [specialty_detail(code) for code in listed_codes if code not in matched_codes],
         "all_listed_specialties": [specialty_detail(code) for code in listed_codes],
+        "nhia_registered_specialties": [specialty_detail(code) for code in nhia_codes],
+        "provider_advertised_services": provider_advertised_services,
+        "provider_clinical_focus": provider_focus,
+        "provider_website_url": provider.get("provider_website_url") or None,
+        "website_url": provider.get("provider_website_url") or None,
+        "phone": provider.get("verified_phone") or None,
+        "provider_services_source_url": provider.get("service_evidence_url") or None,
+        "provider_services_review_date": provider.get("verified_on") or None,
+        "provider_services_notice": (
+            "Based on provider-published services, not confirmation of current "
+            "doctor staffing, appointment availability, or an NHIA-registered specialty."
+            if provider else None
+        ),
+        "provider_source_grade": provider.get("evidence_level") or None,
+        "provider_reviewed_symptom_ids": sorted(set(
+            x for x in provider.get("reviewed_symptom_ids", "").split(";") if x
+        )),
+        "provider_matched_symptom_ids": verified_symptom_ids,
+        "recommendation_evidence_level": (
+            "PROVIDER_ADVERTISED_SERVICE_MATCH"
+            if verified_symptom_ids else "NHIA_DIRECTORY_DEPARTMENT_MATCH_NOT_PROVIDER_VERIFIED"
+        ),
+        "service_match_notice": (
+            "The provider's published services support the selected concern. "
+            "This is not a diagnosis or confirmation of same-day service."
+            if verified_symptom_ids else
+            "This result comes from the NHIA-derived department directory; "
+            "the clinic's currently advertised care for this symptom is not independently confirmed."
+        ),
         "specialty_evidence_level": (
             "NAVIGO_MANUAL_CATEGORY_OVERRIDE_NOT_NHIA_REGISTERED_SPECIALTY"
             if facility["facility_id"] == engine.PINAY_DERMA_FACILITY_ID
@@ -233,6 +296,7 @@ def recommendations(
     symptoms: str = Query(..., description="Comma-separated symptom IDs, e.g. skin_rash,acne"),
     lang: str = "en",
     search: str = "",
+    district: Optional[str] = Query(None, description="Strict district membership filter, e.g. 楠梓區 or Nanzi District. Unlike a distance origin, this excludes all other districts."),
     facility_type: Literal["all", "hospital", "clinic", "other"] = Query(
         "all", description="Filter before pagination: all, hospital, clinic, or other."
     ),
@@ -271,6 +335,18 @@ def recommendations(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    # District search is NOT the same as the location reference point.
+    # Fail closed for unknown district names; filter BEFORE pagination/counts.
+    try:
+        selected_district = normalize_district(district)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if selected_district is not None:
+        matches = [
+            row for row in matches
+            if registered_district(row["facility"]) == selected_district
+        ]
 
     # Search both English and Chinese display fields, plus the stable facility ID.
     needle = search.strip().casefold()
@@ -317,6 +393,8 @@ def recommendations(
     return {
         "selected_symptom_ids": ids,
         "facility_type": facility_type,
+        "selected_district_zh": selected_district,
+        "district_filter_enabled": selected_district is not None,
         "matched_departments": matched_departments,
         "total": count,
         "page": page,
@@ -342,6 +420,7 @@ def recommendations(
                 row["matched_symptom_ids"],
                 row["matched_department_codes"],
                 row["distance_km"],
+                row.get("provider_matched_symptom_ids", []),
             )
             for row in chosen
         ],
@@ -355,6 +434,7 @@ class RecommendationRequest(BaseModel):
     symptom_ids: list[str] = Field(min_length=1, max_length=27)
     lang: str = "en"
     search: str = Field(default="", max_length=200)
+    district: Optional[str] = Field(default=None, max_length=80)
     facility_type: Literal["all", "hospital", "clinic", "other"] = "all"
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=25, ge=1, le=100)
@@ -371,6 +451,7 @@ def recommendations_query(payload: RecommendationRequest):
         symptoms=",".join(payload.symptom_ids),
         lang=payload.lang,
         search=payload.search,
+        district=payload.district,
         facility_type=payload.facility_type,
         page=payload.page,
         page_size=payload.page_size,

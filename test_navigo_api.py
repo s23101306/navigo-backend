@@ -120,3 +120,54 @@ def test_english_facility_search():
     assert response.json()["total"] >= 1
     assert any("Kaohsiung Christian Hospital" in item["display_name"]
                for item in response.json()["items"])
+
+
+def test_explicit_nanzi_filter_excludes_all_neighbor_districts():
+    data = client.get("/api/recommendations", params={
+        "symptoms": "fever",
+        "district": "Nanzi District",
+        "page": 1, "page_size": 100,
+        "origin_latitude": 22.71, "origin_longitude": 120.31,
+    }).json()
+    assert data["district_filter_enabled"] is True
+    assert data["selected_district_zh"] == "楠梓區"
+    assert data["total"] > 0
+    assert all(item["district_zh"] == "楠梓區" for item in data["items"])
+    assert all("楠梓區" in item["official_address_zh"] for item in data["items"])
+
+
+def test_district_filter_and_location_origin_are_independent():
+    # A geographic reference point MUST NOT suppress neighboring districts unless
+    # the caller provides an explicit district filter.
+    nearby = client.get("/api/recommendations", params={
+        "symptoms": "fever", "origin_latitude": 22.71,
+        "origin_longitude": 120.31, "page_size": 100,
+    }).json()
+    restricted = client.get("/api/recommendations", params={
+        "symptoms": "fever", "district": "楠梓區",
+        "origin_latitude": 22.71, "origin_longitude": 120.31,
+        "page_size": 100,
+    }).json()
+    assert nearby["district_filter_enabled"] is False
+    assert restricted["district_filter_enabled"] is True
+    assert restricted["total"] < nearby["total"]
+    assert all(item["district_zh"] == "楠梓區" for item in restricted["items"])
+
+
+def test_get_post_identical_with_selected_district():
+    params = {"symptoms": "fever", "district": "Nanzih", "page_size": 10}
+    get = client.get("/api/recommendations", params=params)
+    post = client.post("/api/recommendations/query", json={
+        "symptom_ids": ["fever"], "district": "Nanzih", "page_size": 10,
+    })
+    assert get.status_code == post.status_code == 200
+    assert get.json() == post.json()
+
+
+def test_unknown_district_rejected_instead_of_falling_back_to_citywide():
+    assert client.get("/api/recommendations", params={
+        "symptoms": "fever", "district": "Fake District",
+    }).status_code == 422
+    assert client.post("/api/recommendations/query", json={
+        "symptom_ids": ["fever"], "district": "Fake District",
+    }).status_code == 422
