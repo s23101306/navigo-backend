@@ -90,7 +90,16 @@ def test_xianglin_secondary_directory_not_conflated_with_good_shepherd():
 def test_do_not_silently_infer_routing_for_00_clinics():
     for fid in ("3502040685", "3502041888", "3502040747", "3507310780"):
         assert match("toothache", fid)["total"] == 0
-    assert match("fever", "3507310217")["total"] == 0  # Shinmay identity unresolved
+    shinmay = single("fever", "3507310217")
+    assert shinmay["recommendation_evidence_level"] == (
+        "GENERAL_OUTPATIENT_CANDIDATE_NOT_SPECIFIC_SERVICE_VERIFIED"
+    )
+    assert shinmay["provider_source_grade"] == "GOVERNMENT_PROGRAM_PLUS_USER_REPORT"
+    assert shinmay["provider_clinical_focus"] is None
+    assert shinmay["provider_matched_symptom_ids"] == []
+    assert shinmay["general_outpatient_symptom_ids"] == ["fever"]
+    assert "00" in [x["department_code"] for x in shinmay["nhia_registered_specialties"]]
+    assert match("acne", "3507310217")["total"] == 0
 
 
 def test_strict_district_and_employee_office_still_hold():
