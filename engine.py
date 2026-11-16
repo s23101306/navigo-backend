@@ -81,7 +81,7 @@ DEPT_INDEX = {d["department_code"]: d for d in DEPARTMENTS}
 # Explicitly restricted medical offices are not public student destinations.
 # Exclude them from recommendation indices, NOT from original facility/department
 # sources. Ambiguous corporate names require further evidence, not guessing.
-RESTRICTED_PUBLIC_PATTERNS = ("醫務室", "員工診所", "職員診所", "員工健康中心")
+RESTRICTED_PUBLIC_PATTERNS = ("醫務室", "員工診所", "職員診所", "員工健康中心", "股份有限公司")
 PUBLIC_RECOMMENDATION_EXCLUSIONS = {
     f["facility_id"] for f in FACILITIES
     if (f["facility_id"] == ASE_EMPLOYEE_OFFICE_ID
@@ -166,6 +166,26 @@ for contact in read_csv("facility_verified_contacts.csv"):
     if not phone or not phone.startswith("07-") or len(phone) > 20:
         raise ValueError("Invalid Kaohsiung phone format: " + fid)
     CONTACT_INDEX[fid] = contact
+
+# Current NHIA metadata is official registration/contact/service evidence, NEVER
+# provider-advertised medical care or guaranteed staffing/appointment availability.
+# This staged snapshot is generated and source-checked separately by GitHub Actions.
+NHIA_CURRENT_CLINIC_INDEX = {}
+NHIA_SNAPSHOT_PATH = DATA / "nhia_code00_current_clinic_snapshot.csv"
+if NHIA_SNAPSHOT_PATH.exists():
+    for record in read_csv("nhia_code00_current_clinic_snapshot.csv"):
+        fid = record["facility_id"].strip()
+        if (len(fid) != 10 or not fid.isdigit() or fid not in FACILITY_INDEX
+                or fid in NHIA_CURRENT_CLINIC_INDEX
+                or record["current_feed_presence"] != "PRESENT"
+                or record["identity_match"] != "NAME_MATCH"
+                or record["nhia_name_zh"].strip() != FACILITY_INDEX[fid]["name_zh"].strip()
+                or not record["audit_source"].startswith("https://info.nhi.gov.tw/")):
+            raise ValueError("Current NHIA snapshot invalid identity: " + fid)
+        NHIA_CURRENT_CLINIC_INDEX[fid] = record
+    if len(NHIA_CURRENT_CLINIC_INDEX) < 250:
+        raise ValueError("Current NHIA snapshot incomplete, do not import")
+
 
 # Operating-status conflicts are warnings, NOT proof of closure. The source
 # directory is preserved, and patient-facing results should be cautious.
