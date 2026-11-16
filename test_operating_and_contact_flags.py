@@ -3,12 +3,8 @@ import engine
 from navigo_api import _localize_facility
 
 
-def test_eight_known_operating_conflicts_are_not_invented_closures():
-    assert set(engine.OPERATING_REVIEW_INDEX) == {
-        "3507310217", "3507310539", "3507310600",
-        "3507321550", "3507301558", "3502030527",
-        "3507010338", "3507010936",
-    }
+def test_only_unresolved_brand_alert_remains_after_current_nhia_refresh():
+    assert set(engine.OPERATING_REVIEW_INDEX) == {"3507010338"}
     for fid in engine.OPERATING_REVIEW_INDEX:
         f = engine.FACILITY_INDEX[fid]
         en = _localize_facility(f, "en", [], [])
