@@ -1,0 +1,26 @@
+name: Current NHIA code-00 audit (read-only)
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  nhia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download current NHIA clinic directory and match by 10-digit facility ID
+        run: python audit_nhia_daily_code00.py nhia_code00_daily_reconcile.csv
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: navigo-current-nhia-code00-audit
+          path: nhia_code00_daily_reconcile.csv
+          if-no-files-found: error
