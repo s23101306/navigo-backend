@@ -197,7 +197,7 @@ def _localize_facility(
             if provider_source_level == "PROVIDER_STOREFRONT_PHOTO" else
             "Directory-listed general outpatient care; actual advertised services and "
             "the exact Google Maps business identity remain unconfirmed."
-            if provider_source_level == "SECONDARY_DIRECTORY_WITH_USER_REPORT" else None
+            if provider_source_level == "SECONDARY_DIRECTORY_ONLY" else None
         ),
         "provider_source_grade": provider_source_level or None,
         "provider_reviewed_symptom_ids": sorted(set(
