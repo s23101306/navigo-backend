@@ -14,16 +14,19 @@ def query(symptoms, search):
     return r.json()
 
 
-def test_six_source_linked_providers_and_no_company_clinics():
-    assert len(engine.PROVIDER_CARE_INDEX) == 6
+def test_eleven_source_linked_providers_and_no_company_clinics():
+    assert len(engine.PROVIDER_CARE_INDEX) == 11
     assert "3402040512" not in engine.PROVIDER_CARE_INDEX
     assert len(engine.FACILITIES) == 2947
     assert len(engine.LINKS) == 3831
     for fid, record in engine.PROVIDER_CARE_INDEX.items():
         assert len(fid) == 10 and fid.isdigit()
-        assert record["provider_website_url"].startswith("https://")
         assert record["service_evidence_url"].startswith("https://")
-        assert record["evidence_level"] == "PROVIDER_FIRST_PARTY"
+        if record["evidence_level"] == "PROVIDER_FIRST_PARTY":
+            assert record["provider_website_url"].startswith("https://")
+        else:
+            assert not record["provider_website_url"]
+            assert record["evidence_reference"]
 
 
 def test_kasumi_advertised_skin_services_match_but_fever_does_not():
