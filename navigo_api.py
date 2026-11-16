@@ -176,7 +176,15 @@ def _localize_facility(
         "provider_clinical_focus": provider_focus,
         "provider_website_url": provider.get("provider_website_url") or None,
         "website_url": provider.get("provider_website_url") or None,
-        "phone": provider.get("verified_phone") or None,
+        "phone": (
+            provider.get("verified_phone")
+            or engine.CONTACT_INDEX.get(facility["facility_id"], {}).get("verified_phone")
+            or None
+        ),
+        "phone_evidence_url": (
+            engine.CONTACT_INDEX.get(facility["facility_id"], {}).get("source_url")
+            or (provider.get("service_evidence_url") if provider.get("verified_phone") else None)
+        ),
         "provider_services_source_url": provider.get("service_evidence_url") or None,
         "provider_services_review_date": provider.get("verified_on") or None,
         "provider_evidence_reference": provider.get("evidence_reference") or None,
