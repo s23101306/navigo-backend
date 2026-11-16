@@ -103,7 +103,7 @@ PROVIDER_CARE_INDEX = {}
 ADVERTISED_ONLY_FACILITIES = set()
 EVIDENCE_LEVELS = {
     "PROVIDER_FIRST_PARTY", "PROVIDER_STOREFRONT_PHOTO",
-    "SECONDARY_DIRECTORY_WITH_USER_REPORT",
+    "SECONDARY_DIRECTORY_ONLY",
 }
 MATCH_POLICIES = {
     "DIRECTORY_FALLBACK", "ADVERTISED_ONLY", "GENERAL_OUTPATIENT_DISCOVERY",
@@ -139,7 +139,7 @@ for record in read_csv("provider_advertised_care.csv"):
         raise ValueError("Provider navigation mapping refers to an unknown symptom: " + fid)
     if direct & outpatient:
         raise ValueError("Direct and provisional matches must be distinct: " + fid)
-    if direct and level == "SECONDARY_DIRECTORY_WITH_USER_REPORT":
+    if direct and level == "SECONDARY_DIRECTORY_ONLY":
         raise ValueError("Secondary directory does not establish advertised-specific symptom matches: " + fid)
     if record["matching_policy"] == "ADVERTISED_ONLY" and not (direct or outpatient):
         raise ValueError("Advertised-only facility requires an evidence-based mapping: " + fid)
