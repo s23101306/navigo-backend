@@ -257,6 +257,19 @@ def _localize_facility(
         )),
         "provider_matched_symptom_ids": verified_symptom_ids,
         "general_outpatient_symptom_ids": outpatient_symptom_ids,
+        # Short patient-facing wording; do not label code 00 as Family Medicine.
+        "general_outpatient_display_label": (
+            "提供一般門診診療服務" if lang == "zh"
+            else "General outpatient consultation available"
+        ) if outpatient_symptom_ids else None,
+        "result_group": (
+            "GENERAL_OUTPATIENT_OPTIONS"
+            if outpatient_symptom_ids and not verified_symptom_ids
+            and not matched_depts else "DEPARTMENT_MATCHES"
+        ),
+        "general_outpatient_source_url": (
+            current_nhia.get("audit_source") or provider.get("service_evidence_url") or None
+        ) if outpatient_symptom_ids else None,
         "recommendation_evidence_level": (
             "PROVIDER_ADVERTISED_SERVICE_MATCH"
             if verified_symptom_ids else
