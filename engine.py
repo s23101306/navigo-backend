@@ -205,13 +205,18 @@ for flag in read_csv("facility_operating_review_flags.csv"):
 # these Code-00-only clinics. This is NOT Family Medicine registration or a
 # physician-validated symptom-specific service. Keep this source-derived index
 # separate from the 27 reviewed symptom-to-department rules and provider claims.
+# Keep the five existing Family Medicine-mapped symptoms and explicitly add
+# two common ENT symptoms for *additional general consultation discovery only*.
+# Their clinician-reviewed ENT department mappings remain unchanged.
 GENERAL_OUTPATIENT_DISCOVERY_SYMPTOMS = frozenset(
-    rule["symptom_id"] for rule in RULES if rule["department_code"] == "01"
+    {rule["symptom_id"] for rule in RULES if rule["department_code"] == "01"}
+    | {"nasal_congestion", "sore_throat"}
 )
 if GENERAL_OUTPATIENT_DISCOVERY_SYMPTOMS != {
-    "fever", "cough", "headache", "dizziness", "abdominal_pain"
+    "fever", "cough", "headache", "dizziness", "abdominal_pain",
+    "nasal_congestion", "sore_throat"
 }:
-    raise ValueError("Family Medicine symptom list changed; review general outpatient policy")
+    raise ValueError("General outpatient seven-symptom scope changed; review policy")
 
 
 def _general_outpatient_discovery_eligible(fid, nhia):
