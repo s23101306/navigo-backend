@@ -2,6 +2,19 @@
 
 This is a **draft implementation only**, not a deployment notice. It uses the existing Render backend API when the draft PR is merged and deployed. Do not replace TUF's existing UI or remove the doctor-reviewed department matches.
 
+## Ready-to-review Streamlit source (no ZIP download)
+
+A proposed updated `navigo_live.py` is staged at:
+`frontend_handoff/code00_7symptoms/navigo_live.py`.
+
+This is based on the user's saved **2026-11-16** `navigo_live.py`, NOT verified to be the latest commit in TUF's private frontend repository. **Compare/diff against TUF's current frontend version before replacing anything**, to avoid losing newer changes.
+
+The source groups result cards on each API page (department matches first, additional Code-00 options next), uses the short backend-provided bilingual label, keeps the original Google Maps/route actions, hides the empty unverified advertised-care panel for supplemental Code-00 cards, and avoids claiming a Code-00 directory candidate matches all selected symptoms. It does not alter `navigo_dashboard_connected.py`, `navigo_evidence.py`, CSS branding, or data collection.
+
+**Testing:** Local isolated UI-contract tests: 4 passed. The backend repository's `test_frontend_handoff_code00.py` checks syntax, expected UI controls, grouping and evidence guardrails via GitHub Actions. These are code/offline tests, **not** proof of live Streamlit deployment.
+
+The frontend repository currently belongs to a different GitHub owner and is not accessible through the connected GitHub integration. The staged copy under this backend repository is only a handoff, not an actual frontend repository commit.
+
 ## Display logic (no additional file download needed)
 
 Read `items` from `POST /api/recommendations/query` or the existing GET endpoint as before.
