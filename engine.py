@@ -201,6 +201,42 @@ for flag in read_csv("facility_operating_review_flags.csv"):
     OPERATING_REVIEW_INDEX[fid] = flag
 
 
+# Optional directory discovery only: the NHIA lists outpatient consultations for
+# these Code-00-only clinics. This is NOT Family Medicine registration or a
+# physician-validated symptom-specific service. Keep this source-derived index
+# separate from the 27 reviewed symptom-to-department rules and provider claims.
+GENERAL_OUTPATIENT_DISCOVERY_SYMPTOMS = frozenset(
+    rule["symptom_id"] for rule in RULES if rule["department_code"] == "01"
+)
+if GENERAL_OUTPATIENT_DISCOVERY_SYMPTOMS != {
+    "fever", "cough", "headache", "dizziness", "abdominal_pain"
+}:
+    raise ValueError("Family Medicine symptom list changed; review general outpatient policy")
+
+
+def _general_outpatient_discovery_eligible(fid, nhia):
+    if (fid in PUBLIC_RECOMMENDATION_EXCLUSIONS or fid in OPERATING_REVIEW_INDEX
+            or FACILITY_DEPT_CODES.get(fid) != {"00"}
+            or facility_type(FACILITY_INDEX[fid]) != "clinic"
+            or "門診診療" not in nhia.get("nhia_service_items", "")):
+        return False
+    provider = PROVIDER_CARE_INDEX.get(fid, {})
+    # Clinic-specific advertised specialty restrictions take precedence over
+    # a broad administrative outpatient service item.
+    if provider.get("matching_policy") == "ADVERTISED_ONLY":
+        return False
+    if (provider.get("care_focus_en")
+            and "general outpatient" not in provider["care_focus_en"].lower()):
+        return False
+    return True
+
+
+GENERAL_OUTPATIENT_DISCOVERY_FACILITIES = frozenset(
+    fid for fid, nhia in NHIA_CURRENT_CLINIC_INDEX.items()
+    if _general_outpatient_discovery_eligible(fid, nhia)
+)
+
+
 def _finite_float(value):
     try:
         number = float(value)
@@ -306,6 +342,14 @@ def recommend_multiple(
                 # service information is missing or not exhaustive.
                 match_index[fid]["symptoms"].add(rule["symptom_id"])
                 match_index[fid]["departments"].add(code)
+
+    # Extra map/directory options for common Family Medicine-mapped concerns.
+    # Never claim these NHIA Code-00 clinics are registered Family Medicine.
+    for fid in GENERAL_OUTPATIENT_DISCOVERY_FACILITIES:
+        for sid in ids:
+            if sid in GENERAL_OUTPATIENT_DISCOVERY_SYMPTOMS:
+                match_index[fid]["symptoms"].add(sid)
+                match_index[fid]["outpatient_symptoms"].add(sid)
 
     # Only explicitly listed symptom candidates are included. Broad general
     # outpatient coverage is a *separate provisional navigation label*, not an
