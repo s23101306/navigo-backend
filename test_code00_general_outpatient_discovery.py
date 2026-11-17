@@ -24,13 +24,16 @@ def result_for(symptom, facility_id=YONGMING, district="鹽埕區", lang="en"):
     return response.json()
 
 
-def test_scope_derived_from_existing_family_medicine_rules_not_a_sixth_rule():
+def test_seven_common_symptoms_keep_original_department_rules_unchanged():
     assert engine.GENERAL_OUTPATIENT_DISCOVERY_SYMPTOMS == {
-        "fever", "cough", "headache", "dizziness", "abdominal_pain"
+        "fever", "cough", "headache", "dizziness", "abdominal_pain",
+        "nasal_congestion", "sore_throat"
     }
     assert len(engine.RULES) == 27
     assert len(engine.FACILITIES) == 2947
     assert len(engine.LINKS) == 3831
+    assert engine.SYMPTOMS["sore_throat"]["department_code"] == "09"
+    assert engine.SYMPTOMS["nasal_congestion"]["department_code"] == "09"
 
 
 def test_nhia_confirmed_code00_general_consultation_discovery_and_short_label():
@@ -59,12 +62,15 @@ def test_nhia_confirmed_code00_general_consultation_discovery_and_short_label():
 def test_not_a_catchall_for_specialty_or_pregnancy_dental_skin():
     for symptom in ("skin_rash", "itchy_skin", "acne", "toothache",
                     "bleeding_gums", "pregnancy_consultation",
-                    "menstrual_concerns", "blurry_vision", "sore_throat",
+                    "menstrual_concerns", "blurry_vision", "ear_pain",
                     "low_mood", "movement_rehabilitation"):
         assert result_for(symptom)["total"] == 0, symptom
     combined = result_for("fever,skin_rash")["items"][0]
     assert combined["matched_symptom_ids"] == ["fever"]
     assert combined["general_outpatient_symptom_ids"] == ["fever"]
+    ent_combined = result_for("sore_throat,skin_rash")["items"][0]
+    assert ent_combined["matched_symptom_ids"] == ["sore_throat"]
+    assert ent_combined["general_outpatient_symptom_ids"] == ["sore_throat"]
 
 
 def test_no_district_leak_and_no_restricted_or_specialized_only_fallback():
