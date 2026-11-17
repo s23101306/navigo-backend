@@ -110,8 +110,18 @@ def _localize_facility(
         x.strip() for x in current_nhia.get("nhia_service_items", "").split(",")
         if x.strip()
     ]
-    advertised_en = [x.strip() for x in provider.get("services_en", "").split(";") if x.strip()]
-    advertised_zh = [x.strip() for x in provider.get("services_zh", "").split(";") if x.strip()]
+    # An official public-health *program roster* or a secondary directory does
+    # not establish the provider's advertised medical services. Keep these
+    # separate from first-party/signage care on user-facing cards.
+    provider_service_claim_eligible = provider.get("evidence_level") in {
+        "PROVIDER_FIRST_PARTY", "PROVIDER_STOREFRONT_PHOTO",
+    }
+    advertised_en = [
+        x.strip() for x in provider.get("services_en", "").split(";") if x.strip()
+    ] if provider_service_claim_eligible else []
+    advertised_zh = [
+        x.strip() for x in provider.get("services_zh", "").split(";") if x.strip()
+    ] if provider_service_claim_eligible else []
     provider_advertised_services = [
         {"name_en": en, "name_zh": zh}
         for en, zh in zip(advertised_en, advertised_zh)
@@ -235,7 +245,11 @@ def _localize_facility(
             if provider_source_level == "SECONDARY_DIRECTORY_ONLY" else
             "Kaohsiung influenza program and the current NHIA directory support public "
             "general-outpatient discovery. This is not confirmation of specific Fever care today."
-            if provider_source_level == "GOVERNMENT_PROGRAM_PLUS_USER_REPORT" else None
+            if provider_source_level == "GOVERNMENT_PROGRAM_PLUS_USER_REPORT" else
+            "Kaohsiung public-health program confirms listed participation; "
+            "consider as a general outpatient possibility only, not as "
+            "advertised specialist care or guaranteed same-day treatment."
+            if provider_source_level == "GOVERNMENT_PUBLIC_HEALTH_PROGRAM" else None
         ),
         "provider_source_grade": provider_source_level or None,
         "provider_reviewed_symptom_ids": sorted(set(
