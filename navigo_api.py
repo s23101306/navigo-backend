@@ -69,6 +69,7 @@ def _localize_facility(
     matched_depts: list[str],
     distance_km: Optional[float] = None,
     provider_matched_symptoms: Optional[list[str]] = None,
+    general_outpatient_symptoms: Optional[list[str]] = None,
 ) -> dict:
     name_en = facility.get("name_en", "").strip()
     name_zh = facility.get("name_zh", "").strip()
@@ -101,21 +102,47 @@ def _localize_facility(
     # Provider website research is a separate, source-linked overlay.
     # These fields never change the 27 symptom rules or NHIA registration.
     provider = engine.PROVIDER_CARE_INDEX.get(facility["facility_id"], {})
-    advertised_en = [x.strip() for x in provider.get("services_en", "").split(";") if x.strip()]
-    advertised_zh = [x.strip() for x in provider.get("services_zh", "").split(";") if x.strip()]
+    current_nhia = engine.NHIA_CURRENT_CLINIC_INDEX.get(facility["facility_id"], {})
+    current_phone = current_nhia.get("nhia_phone", "").strip()
+    if current_phone.startswith("(07)"):
+        current_phone = "07-" + current_phone[4:]
+    current_services_zh = [
+        x.strip() for x in current_nhia.get("nhia_service_items", "").split(",")
+        if x.strip()
+    ]
+    # An official public-health *program roster* or a secondary directory does
+    # not establish the provider's advertised medical services. Keep these
+    # separate from first-party/signage care on user-facing cards.
+    provider_service_claim_eligible = provider.get("evidence_level") in {
+        "PROVIDER_FIRST_PARTY", "PROVIDER_STOREFRONT_PHOTO",
+    }
+    advertised_en = [
+        x.strip() for x in provider.get("services_en", "").split(";") if x.strip()
+    ] if provider_service_claim_eligible else []
+    advertised_zh = [
+        x.strip() for x in provider.get("services_zh", "").split(";") if x.strip()
+    ] if provider_service_claim_eligible else []
     provider_advertised_services = [
         {"name_en": en, "name_zh": zh}
         for en, zh in zip(advertised_en, advertised_zh)
     ]
+    provider_source_level = provider.get("evidence_level", "")
     provider_focus = (
         {
             "name_en": provider["care_focus_en"],
             "name_zh": provider["care_focus_zh"],
-            "evidence_type": "PROVIDER_WEBSITE_ADVERTISED_NOT_NHIA_REGISTERED",
+            "evidence_type": (
+                "PROVIDER_WEBSITE_ADVERTISED_NOT_NHIA_REGISTERED"
+                if provider_source_level == "PROVIDER_FIRST_PARTY"
+                else "USER_SUPPLIED_PROVIDER_STOREFRONT_SIGNAGE"
+            ),
         }
-        if provider.get("care_focus_en") and provider.get("care_focus_zh") else None
+        if provider.get("care_focus_en") and provider.get("care_focus_zh")
+        and provider_source_level != "SECONDARY_DIRECTORY_WITH_USER_REPORT"
+        else None
     )
     verified_symptom_ids = provider_matched_symptoms or []
+    outpatient_symptom_ids = general_outpatient_symptoms or []
     provider_department_codes = {
         engine.SYMPTOMS[sid]["department_code"]
         for sid in verified_symptom_ids if sid in engine.SYMPTOMS
@@ -167,29 +194,98 @@ def _localize_facility(
         "provider_clinical_focus": provider_focus,
         "provider_website_url": provider.get("provider_website_url") or None,
         "website_url": provider.get("provider_website_url") or None,
-        "phone": provider.get("verified_phone") or None,
+        "phone": (
+            provider.get("verified_phone") or current_phone
+            or engine.CONTACT_INDEX.get(facility["facility_id"], {}).get("verified_phone")
+            or None
+        ),
+        "phone_evidence_url": (
+            provider.get("service_evidence_url") if provider.get("verified_phone") else
+            current_nhia.get("audit_source") if current_phone else
+            engine.CONTACT_INDEX.get(facility["facility_id"], {}).get("source_url") or None
+        ),
+        # Current NHI clinic services are *registered/program items*, not
+        # provider-advertised care or evidence of same-day clinical suitability.
+        "nhia_current_clinic_record_present": bool(current_nhia),
+        "nhia_current_clinic_record_date": current_nhia.get("checked_date") or None,
+        "nhia_current_services_zh": current_services_zh,
+        "nhia_current_contract_end_date": (
+            current_nhia.get("nhia_contract_end_or_closure") or None
+        ),
+        "nhia_current_record_source_url": (
+            current_nhia.get("audit_source") or None
+        ),
+        "operating_status_review": (
+            engine.OPERATING_REVIEW_INDEX.get(facility["facility_id"], {}).get("status")
+            or None
+        ),
+        "operating_status_notice": (
+            engine.OPERATING_REVIEW_INDEX.get(facility["facility_id"], {}).get(
+                "summary_zh" if lang == "zh" else "summary_en"
+            ) or None
+        ),
+        "operating_status_evidence_urls": [
+            link for link in (
+                engine.OPERATING_REVIEW_INDEX.get(facility["facility_id"], {}).get("source_url"),
+                engine.OPERATING_REVIEW_INDEX.get(facility["facility_id"], {}).get("conflicting_source_url"),
+            ) if link
+        ],
         "provider_services_source_url": provider.get("service_evidence_url") or None,
         "provider_services_review_date": provider.get("verified_on") or None,
+        "provider_evidence_reference": provider.get("evidence_reference") or None,
         "provider_services_notice": (
-            "Based on provider-published services, not confirmation of current "
-            "doctor staffing, appointment availability, or an NHIA-registered specialty."
-            if provider else None
+            "Based on provider-published services; clinic staffing and appointment "
+            "availability are not guaranteed."
+            if provider_source_level == "PROVIDER_FIRST_PARTY" else
+            "Based on a user-supplied storefront photo corroborated by a clinic directory; "
+            "current services and consultation times are not independently confirmed."
+            if provider_source_level == "PROVIDER_STOREFRONT_PHOTO" else
+            "Directory-listed general outpatient care; actual advertised services and "
+            "the exact Google Maps business identity remain unconfirmed."
+            if provider_source_level == "SECONDARY_DIRECTORY_ONLY" else
+            "Kaohsiung influenza program and the current NHIA directory support public "
+            "general-outpatient discovery. This is not confirmation of specific Fever care today."
+            if provider_source_level == "GOVERNMENT_PROGRAM_PLUS_USER_REPORT" else
+            "Kaohsiung public-health program confirms listed participation; "
+            "consider as a general outpatient possibility only, not as "
+            "advertised specialist care or guaranteed same-day treatment."
+            if provider_source_level == "GOVERNMENT_PUBLIC_HEALTH_PROGRAM" else None
         ),
-        "provider_source_grade": provider.get("evidence_level") or None,
+        "provider_source_grade": provider_source_level or None,
         "provider_reviewed_symptom_ids": sorted(set(
             x for x in provider.get("reviewed_symptom_ids", "").split(";") if x
         )),
         "provider_matched_symptom_ids": verified_symptom_ids,
+        "general_outpatient_symptom_ids": outpatient_symptom_ids,
+        # Short patient-facing wording; do not label code 00 as Family Medicine.
+        "general_outpatient_display_label": (
+            "提供一般門診診療服務" if lang == "zh"
+            else "General outpatient consultation available"
+        ) if outpatient_symptom_ids else None,
+        "result_group": (
+            "GENERAL_OUTPATIENT_OPTIONS"
+            if outpatient_symptom_ids and not verified_symptom_ids
+            and not matched_depts else "DEPARTMENT_MATCHES"
+        ),
+        "general_outpatient_source_url": (
+            current_nhia.get("audit_source") or provider.get("service_evidence_url") or None
+        ) if outpatient_symptom_ids else None,
         "recommendation_evidence_level": (
             "PROVIDER_ADVERTISED_SERVICE_MATCH"
-            if verified_symptom_ids else "NHIA_DIRECTORY_DEPARTMENT_MATCH_NOT_PROVIDER_VERIFIED"
+            if verified_symptom_ids else
+            "GENERAL_OUTPATIENT_CANDIDATE_NOT_SPECIFIC_SERVICE_VERIFIED"
+            if outpatient_symptom_ids else
+            "NHIA_DIRECTORY_DEPARTMENT_MATCH_NOT_PROVIDER_VERIFIED"
         ),
         "service_match_notice": (
-            "The provider's published services support the selected concern. "
-            "This is not a diagnosis or confirmation of same-day service."
+            "Provider-advertised service is relevant for navigation, not a diagnosis or "
+            "confirmation that today's clinician can treat this specific symptom."
             if verified_symptom_ids else
-            "This result comes from the NHIA-derived department directory; "
-            "the clinic's currently advertised care for this symptom is not independently confirmed."
+            "General outpatient possibility for the selected concern. Specific services, "
+            "current operation and physician availability have NOT been confirmed."
+            if outpatient_symptom_ids else
+            "This result comes from the NHIA-derived department directory; the clinic's "
+            "currently advertised care for this symptom has not been independently confirmed."
         ),
         "specialty_evidence_level": (
             "NAVIGO_MANUAL_CATEGORY_OVERRIDE_NOT_NHIA_REGISTERED_SPECIALTY"
@@ -421,6 +517,7 @@ def recommendations(
                 row["matched_department_codes"],
                 row["distance_km"],
                 row.get("provider_matched_symptom_ids", []),
+                row.get("general_outpatient_symptom_ids", []),
             )
             for row in chosen
         ],

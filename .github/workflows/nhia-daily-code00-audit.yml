@@ -1,0 +1,50 @@
+name: Current NHIA code-00 audit (read-only source)
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  nhia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate current NHIA clinic directory, addresses and contracts
+        run: python audit_nhia_daily_code00.py data/nhia_code00_current_clinic_snapshot.csv
+      - name: Check snapshot scope and identity before staging
+        run: |
+          python - <<'PY'
+          import csv
+          p='data/nhia_code00_current_clinic_snapshot.csv'
+          with open(p, encoding='utf-8-sig', newline='') as f:
+              rows=list(csv.DictReader(f))
+          assert len(rows) >= 250, len(rows)
+          assert all(r['identity_match']=='NAME_MATCH' for r in rows), 'Provider name discrepancy needs manual QA'
+          assert all(r['current_feed_presence']=='PRESENT' for r in rows), 'Unlisted clinic needs review'
+          print('Validated current NHIA clinic snapshot rows:',len(rows))
+          PY
+      - name: Commit validated snapshot into DRAFT feature branch only
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/code00-advertised-care-matching-20261116' }}
+        run: |
+          git config user.name 'navigo-nhia-audit[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/nhia_code00_current_clinic_snapshot.csv
+          if ! git diff --cached --quiet; then
+            git commit -m 'data: stage current NHIA clinic ID/phone/service snapshot [skip ci]'
+            git push origin HEAD:feat/code00-advertised-care-matching-20261116
+          fi
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: navigo-current-nhia-code00-audit
+          path: data/nhia_code00_current_clinic_snapshot.csv
+          if-no-files-found: error

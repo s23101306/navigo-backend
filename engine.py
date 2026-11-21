@@ -81,7 +81,7 @@ DEPT_INDEX = {d["department_code"]: d for d in DEPARTMENTS}
 # Explicitly restricted medical offices are not public student destinations.
 # Exclude them from recommendation indices, NOT from original facility/department
 # sources. Ambiguous corporate names require further evidence, not guessing.
-RESTRICTED_PUBLIC_PATTERNS = ("醫務室", "員工診所", "職員診所", "員工健康中心")
+RESTRICTED_PUBLIC_PATTERNS = ("醫務室", "員工診所", "職員診所", "員工健康中心", "股份有限公司")
 PUBLIC_RECOMMENDATION_EXCLUSIONS = {
     f["facility_id"] for f in FACILITIES
     if (f["facility_id"] == ASE_EMPLOYEE_OFFICE_ID
@@ -101,32 +101,145 @@ SYMPTOMS = {r["symptom_id"]: r for r in RULES}
 # or the original facility and relationship counts.
 PROVIDER_CARE_INDEX = {}
 ADVERTISED_ONLY_FACILITIES = set()
+EVIDENCE_LEVELS = {
+    "PROVIDER_FIRST_PARTY", "PROVIDER_STOREFRONT_PHOTO",
+    "SECONDARY_DIRECTORY_ONLY", "GOVERNMENT_PROGRAM_PLUS_USER_REPORT",
+    "GOVERNMENT_PUBLIC_HEALTH_PROGRAM",
+}
+MATCH_POLICIES = {
+    "DIRECTORY_FALLBACK", "ADVERTISED_ONLY", "GENERAL_OUTPATIENT_DISCOVERY",
+}
 for record in read_csv("provider_advertised_care.csv"):
     fid = record["facility_id"].strip()
-    name = FACILITY_INDEX.get(fid, {}).get("name_zh", "")
     if len(fid) != 10 or not fid.isdigit() or fid not in FACILITY_INDEX or fid in PROVIDER_CARE_INDEX:
         raise ValueError("Invalid, missing or duplicate facility in provider evidence: " + fid)
     if fid in PUBLIC_RECOMMENDATION_EXCLUSIONS:
         raise ValueError("Employee/company medical office not allowed in provider evidence: " + fid)
-    if record["evidence_level"] != "PROVIDER_FIRST_PARTY":
-        raise ValueError("Provider evidence must be checked against a first-party provider page: " + fid)
-    if not all(record[k].startswith("https://") for k in ("provider_website_url", "service_evidence_url")):
-        raise ValueError("Provider evidence must have HTTPS source URLs: " + fid)
+    level = record["evidence_level"]
+    if level not in EVIDENCE_LEVELS:
+        raise ValueError("Unknown provider evidence level: " + fid)
+    if record["matching_policy"] not in MATCH_POLICIES:
+        raise ValueError("Unrecognized matching policy: " + fid)
+    if level == "PROVIDER_FIRST_PARTY":
+        if not all(record[k].startswith("https://") for k in ("provider_website_url", "service_evidence_url")):
+            raise ValueError("Provider evidence must contain first-party HTTPS URLs: " + fid)
+    else:
+        # A directory is not a provider website. A supplied photo/field report
+        # must be explicitly traceable and can never create an official URL.
+        if record["provider_website_url"] or not record["service_evidence_url"].startswith("https://"):
+            raise ValueError("Non-website evidence cannot masquerade as provider website: " + fid)
+        if not record.get("evidence_reference", "").strip():
+            raise ValueError("Missing user evidence reference: " + fid)
     english = [x.strip() for x in record["services_en"].split(";") if x.strip()]
     chinese = [x.strip() for x in record["services_zh"].split(";") if x.strip()]
     if len(english) != len(chinese):
         raise ValueError("Provider service translations must align: " + fid)
-    allowed = {x.strip() for x in record["reviewed_symptom_ids"].split(";") if x.strip()}
-    if not allowed.issubset(SYMPTOMS):
-        raise ValueError("Provider-listed rule ID is unknown: " + fid)
-    if record["matching_policy"] not in {"DIRECTORY_FALLBACK", "ADVERTISED_ONLY"}:
-        raise ValueError("Unrecognized reviewed provider matching policy: " + fid)
-    if record["matching_policy"] == "ADVERTISED_ONLY" and not allowed:
-        raise ValueError("Advertised-only facility requires reviewed evidence-supported symptom IDs: " + fid)
+    direct = {x.strip() for x in record["reviewed_symptom_ids"].split(";") if x.strip()}
+    outpatient = {x.strip() for x in record["general_outpatient_symptom_ids"].split(";") if x.strip()}
+    if not (direct | outpatient).issubset(SYMPTOMS):
+        raise ValueError("Provider navigation mapping refers to an unknown symptom: " + fid)
+    if direct & outpatient:
+        raise ValueError("Direct and provisional matches must be distinct: " + fid)
+    if direct and level in {"SECONDARY_DIRECTORY_ONLY", "GOVERNMENT_PROGRAM_PLUS_USER_REPORT"}:
+        raise ValueError("Secondary directory does not establish advertised-specific symptom matches: " + fid)
+    if record["matching_policy"] == "ADVERTISED_ONLY" and not (direct or outpatient):
+        raise ValueError("Advertised-only facility requires an evidence-based mapping: " + fid)
+    if record["matching_policy"] == "GENERAL_OUTPATIENT_DISCOVERY":
+        if direct or not outpatient:
+            raise ValueError("Discovery-only record needs solely provisional outpatient symptoms: " + fid)
     PROVIDER_CARE_INDEX[fid] = record
     if record["matching_policy"] == "ADVERTISED_ONLY":
         ADVERTISED_ONLY_FACILITIES.add(fid)
 
+# Separately verified phone numbers. Contact evidence must NEVER be used to
+# infer specialty, match a symptom, claim a website, or change the official
+# NHIA address. The index is keyed by the exact 10-digit NHIA facility ID.
+CONTACT_INDEX = {}
+for contact in read_csv("facility_verified_contacts.csv"):
+    fid = contact["facility_id"].strip()
+    if len(fid) != 10 or not fid.isdigit() or fid not in FACILITY_INDEX or fid in CONTACT_INDEX:
+        raise ValueError("Invalid or duplicate verified contact: " + fid)
+    if fid in PUBLIC_RECOMMENDATION_EXCLUSIONS:
+        raise ValueError("Employee-only clinic cannot be enriched as public: " + fid)
+    if not contact["source_url"].startswith("https://"):
+        raise ValueError("Missing HTTPS evidence for contact: " + fid)
+    phone = contact["verified_phone"].strip()
+    if not phone or not phone.startswith("07-") or len(phone) > 20:
+        raise ValueError("Invalid Kaohsiung phone format: " + fid)
+    CONTACT_INDEX[fid] = contact
+
+# Current NHIA metadata is official registration/contact/service evidence, NEVER
+# provider-advertised medical care or guaranteed staffing/appointment availability.
+# This staged snapshot is generated and source-checked separately by GitHub Actions.
+NHIA_CURRENT_CLINIC_INDEX = {}
+NHIA_SNAPSHOT_PATH = DATA / "nhia_code00_current_clinic_snapshot.csv"
+if NHIA_SNAPSHOT_PATH.exists():
+    for record in read_csv("nhia_code00_current_clinic_snapshot.csv"):
+        fid = record["facility_id"].strip()
+        if (len(fid) != 10 or not fid.isdigit() or fid not in FACILITY_INDEX
+                or fid in NHIA_CURRENT_CLINIC_INDEX
+                or record["current_feed_presence"] != "PRESENT"
+                or record["identity_match"] != "NAME_MATCH"
+                or record["nhia_name_zh"].strip() != FACILITY_INDEX[fid]["name_zh"].strip()
+                or not record["audit_source"].startswith("https://info.nhi.gov.tw/")):
+            raise ValueError("Current NHIA snapshot invalid identity: " + fid)
+        NHIA_CURRENT_CLINIC_INDEX[fid] = record
+    if len(NHIA_CURRENT_CLINIC_INDEX) < 250:
+        raise ValueError("Current NHIA snapshot incomplete, do not import")
+
+
+# Operating-status conflicts are warnings, NOT proof of closure. The source
+# directory is preserved, and patient-facing results should be cautious.
+OPERATING_REVIEW_INDEX = {}
+for flag in read_csv("facility_operating_review_flags.csv"):
+    fid = flag["facility_id"].strip()
+    if (fid not in FACILITY_INDEX or fid in OPERATING_REVIEW_INDEX
+            or flag["status"] not in {"CONTRACT_STATUS_CONFLICT", "IDENTITY_AND_CONTRACT_CONFLICT", "BRAND_AFFILIATION_CONFLICT"}
+            or not flag["source_url"].startswith("https://")
+            or not flag["conflicting_source_url"].startswith("https://")):
+        raise ValueError("Invalid or ambiguous operating review record: " + fid)
+    OPERATING_REVIEW_INDEX[fid] = flag
+
+
+# Optional directory discovery only: the NHIA lists outpatient consultations for
+# these Code-00-only clinics. This is NOT Family Medicine registration or a
+# physician-validated symptom-specific service. Keep this source-derived index
+# separate from the 27 reviewed symptom-to-department rules and provider claims.
+# Keep the five existing Family Medicine-mapped symptoms and explicitly add
+# two common ENT symptoms for *additional general consultation discovery only*.
+# Their clinician-reviewed ENT department mappings remain unchanged.
+GENERAL_OUTPATIENT_DISCOVERY_SYMPTOMS = frozenset(
+    {rule["symptom_id"] for rule in RULES if rule["department_code"] == "01"}
+    | {"nasal_congestion", "sore_throat"}
+)
+if GENERAL_OUTPATIENT_DISCOVERY_SYMPTOMS != {
+    "fever", "cough", "headache", "dizziness", "abdominal_pain",
+    "nasal_congestion", "sore_throat"
+}:
+    raise ValueError("General outpatient seven-symptom scope changed; review policy")
+
+
+def _general_outpatient_discovery_eligible(fid, nhia):
+    if (fid in PUBLIC_RECOMMENDATION_EXCLUSIONS or fid in OPERATING_REVIEW_INDEX
+            or FACILITY_DEPT_CODES.get(fid) != {"00"}
+            or facility_type(FACILITY_INDEX[fid]) != "clinic"
+            or "門診診療" not in nhia.get("nhia_service_items", "")):
+        return False
+    provider = PROVIDER_CARE_INDEX.get(fid, {})
+    # Clinic-specific advertised specialty restrictions take precedence over
+    # a broad administrative outpatient service item.
+    if provider.get("matching_policy") == "ADVERTISED_ONLY":
+        return False
+    if (provider.get("care_focus_en")
+            and "general outpatient" not in provider["care_focus_en"].lower()):
+        return False
+    return True
+
+
+GENERAL_OUTPATIENT_DISCOVERY_FACILITIES = frozenset(
+    fid for fid, nhia in NHIA_CURRENT_CLINIC_INDEX.items()
+    if _general_outpatient_discovery_eligible(fid, nhia)
+)
 
 
 def _finite_float(value):
@@ -223,7 +336,8 @@ def recommend_multiple(
 
     selected_rules = [SYMPTOMS[sid] for sid in ids]
     match_index = defaultdict(lambda: {
-        "symptoms": set(), "departments": set(), "provider_symptoms": set()
+        "symptoms": set(), "departments": set(),
+        "provider_symptoms": set(), "outpatient_symptoms": set()
     })
     for rule in selected_rules:
         code = rule["department_code"]
@@ -234,17 +348,28 @@ def recommend_multiple(
                 match_index[fid]["symptoms"].add(rule["symptom_id"])
                 match_index[fid]["departments"].add(code)
 
-    # A FIRST-PARTY website with an explicitly reviewed symptom mapping may
-    # override the old NHIA-only assumption for that exact facility.
-    # This is evidence of advertised services, NOT proof of current doctor
-    # availability, diagnosis, or a new clinical rule.
-    for fid, provider in PROVIDER_CARE_INDEX.items():
-        published_ids = set(provider["reviewed_symptom_ids"].split(";")) - {""}
+    # Extra map/directory options for common Family Medicine-mapped concerns.
+    # Never claim these NHIA Code-00 clinics are registered Family Medicine.
+    for fid in GENERAL_OUTPATIENT_DISCOVERY_FACILITIES:
         for sid in ids:
-            if sid in published_ids:
+            if sid in GENERAL_OUTPATIENT_DISCOVERY_SYMPTOMS:
                 match_index[fid]["symptoms"].add(sid)
-                match_index[fid]["departments"].add(SYMPTOMS[sid]["department_code"])
-                match_index[fid]["provider_symptoms"].add(sid)
+                match_index[fid]["outpatient_symptoms"].add(sid)
+
+    # Only explicitly listed symptom candidates are included. Broad general
+    # outpatient coverage is a *separate provisional navigation label*, not an
+    # NHIA Family Medicine registration or physician-reviewed clinical rule.
+    for fid, provider in PROVIDER_CARE_INDEX.items():
+        direct_ids = set(provider["reviewed_symptom_ids"].split(";")) - {""}
+        outpatient_ids = set(provider["general_outpatient_symptom_ids"].split(";")) - {""}
+        for sid in ids:
+            if sid in direct_ids or sid in outpatient_ids:
+                match_index[fid]["symptoms"].add(sid)
+                if sid in direct_ids:
+                    match_index[fid]["departments"].add(SYMPTOMS[sid]["department_code"])
+                    match_index[fid]["provider_symptoms"].add(sid)
+                else:
+                    match_index[fid]["outpatient_symptoms"].add(sid)
 
     needle = search_text.strip().casefold()
     rows = []
@@ -265,6 +390,7 @@ def recommend_multiple(
             "matched_symptom_ids": sorted(match["symptoms"], key=ids.index),
             "matched_department_codes": sorted(match["departments"]),
             "provider_matched_symptom_ids": sorted(match["provider_symptoms"], key=ids.index),
+            "general_outpatient_symptom_ids": sorted(match["outpatient_symptoms"], key=ids.index),
             "match_count": len(match["symptoms"]),
             "distance_km": distance,
         })
