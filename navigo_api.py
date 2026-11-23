@@ -238,7 +238,8 @@ def _localize_facility(
         "nhia_current_clinic_record_date": current_nhia.get("checked_date") or None,
         "nhia_current_services_zh": current_services_zh,
         "nhia_current_contract_end_date": (
-            current_nhia.get("nhia_contract_end_or_closure") or None
+            CURRENT_NHIA_END_DATES.get(facility["facility_id"])
+            or current_nhia.get("nhia_contract_end_or_closure") or None
         ),
         "nhia_current_record_source_url": (
             current_nhia.get("audit_source") or None
