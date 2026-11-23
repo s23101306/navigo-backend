@@ -34,8 +34,10 @@ class SupplementalClinicsTests(unittest.TestCase):
         for symptom, district, fid in checks:
             with self.subTest(fid=fid):
                 r = navigo_api.recommendations(
-                    symptoms=symptom, facility_type="clinic",
-                    district=district, page_size=100)
+                    symptoms=symptom, lang="en", search="",
+                    district=district, facility_type="clinic",
+                    page=1, page_size=100,
+                    origin_latitude=None, origin_longitude=None)
                 results = [x["facility_id"] for x in r["items"]]
                 self.assertIn(fid, results)
                 self.assertTrue(r["district_filter_enabled"])
@@ -65,7 +67,9 @@ class SupplementalClinicsTests(unittest.TestCase):
         self.assertEqual(card["matched_department_codes"], [])
 
     def test_pagination_and_nearest_first_without_invented_coordinates(self):
-        r = navigo_api.recommendations(symptoms="fever", page_size=100,
+        r = navigo_api.recommendations(
+            symptoms="fever", lang="en", search="", district=None,
+            facility_type="all", page=1, page_size=100,
             origin_latitude=22.6, origin_longitude=120.3)
         self.assertEqual(r["ranking_method"],
                          "straight_line_distance_ascending_then_symptom_coverage")
