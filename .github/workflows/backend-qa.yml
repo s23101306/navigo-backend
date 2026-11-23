@@ -2,6 +2,7 @@ name: Backend QA
 on:
   push:
     branches:
+      - main
       - fix/strict-kaohsiung-district-filter-20261111
   pull_request:
     branches:
