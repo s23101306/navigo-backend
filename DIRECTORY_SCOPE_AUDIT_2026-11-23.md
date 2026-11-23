@@ -47,3 +47,20 @@ The line-by-line audit CSV and workbook were generated separately for the resear
 ## Change boundary
 
 This audit changes **no clinic recommendations, rule mappings, Google Maps links, geolocation logic, or live facility registry rows**. Patient-facing data notices have been corrected separately in the API and the Streamlit result-card component.
+
+## November 23 current NHIA batch verification — all 339 historical IDs
+
+The read-only GitHub Actions audit [run 45102288299](https://github.com/s23101306/navigo-backend/actions/runs/45102288299) successfully downloaded and parsed **37,385** nationwide NHIA facility master rows using the official CSV URL. **All 339** previously unmatched medical institutions with historical end dates were still present in that feed, and **all 339 continued to show their old end dates unchanged**; zero had a blank end-date field under their **original IDs**.
+
+**This does not show that 339 physical clinic businesses are closed.** New legal operators and institution codes, independent self-pay businesses, or old Maps listings may coexist. The complete status CSV and QA report are available in the GitHub Actions workflow artifact.
+
+Cross-checking the 339 old ID/address/name/telephone records against the retained 2,947-directory snapshot identified **27** same normalized-address records, **40** same-name records, and **61** same-phone records. Altogether **83 historical IDs** have at least one related active-directory identity clue; the matches are leads rather than proof of continuity. These 83 are not automatically added as old-ID records.
+
+**Specific public evidence:**
+- `3542012085` 陳皮膚科診所: [first-party closure announcement](https://www.chenskin.com/) gives last consultations 2026-09-30 and closure from 2026-10-01. Do not recommend this historical record.
+- `1502041108` 長春醫院: [publicly mirrored cessation announcement](https://www.findhealthclinics.org/TW/Kaohsiung/289183004830561/%E9%95%B7%E6%98%A5%E9%86%AB%E9%99%A2) says operations ceased from 2026-09-30; no new active NHI status under this old ID.
+- `0102070020` former 大同醫院 operator: [CNA documented](https://www.cna.com.tw/news/aloc/202410180387.aspx) the 2025 operator transition; current hospital ID `0107340027` is already in the retained 2,947 records.
+- `3807330251` 天鴻中醫診所: a Google Maps same-name listing appeared at a **different address** from the historical NHIA source. Do not interpret same name alone as the old institution remaining operational.
+- `3507360771` former 沐尚耳鼻喉科診所: the retained `3507360842` 沐任耳鼻喉科診所 shares the normalized original address; public listings corroborate the new name/ID. Do not claim identical legal status without more evidence.
+
+**Production outcome:** Preserve the baseline 2,947 facilities, 3,831 source department relationships and 27 physician-reviewed navigation rules. No historical expired contract code is newly inserted into public recommendation matches. Google Maps lookups are useful *leads* but cannot override direct provider closure announcements, institution identity codes, or official department records.
