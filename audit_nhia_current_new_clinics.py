@@ -72,6 +72,7 @@ def main():
     today=dt.date.today().isoformat()
     rows=[]
     other_active=[]
+    baseline_ended=[]
     counts=defaultdict(int)
     for r in official:
         fid=(r.get(id_col) or "").strip()
@@ -79,6 +80,8 @@ def main():
         address=(r.get(address_col) or "").strip()
         ended=(r.get(ended_col) or "").strip()
         kind=(r.get(kind_col) or "").strip()
+        if fid in base and ended and ended.isdigit() and len(ended)==8 and ended<=today.replace('-',''):
+            baseline_ended.append({'facility_id':fid,'name_zh':name,'address_zh':address,'end_date':ended,'official_source_url':MASTER_URL})
         if "高雄市" not in address and "高雄" not in address:continue
         counts["kaohsiung_master"]+=1
         if kind!="A":continue
@@ -115,15 +118,18 @@ def main():
         raise ValueError("Duplicate active clinic IDs")
     rows.sort(key=lambda x:(x["district_zh"],x["name_zh"],x["facility_id"]))
     other_active.sort(key=lambda x:x["facility_id"])
+    baseline_ended.sort(key=lambda x:x['facility_id'])
     OUT.mkdir(exist_ok=True)
     p=OUT/"nhia_active_clinic_additions_2026-11-23.csv"
     with p.open("w",encoding="utf-8-sig",newline="") as f:
         w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
+    with (OUT/'nhia_baseline_current_expired_contract_ids.csv').open('w',encoding='utf-8-sig',newline='') as fd:
+        w=csv.DictWriter(fd,fieldnames=list(baseline_ended[0]) if baseline_ended else ['facility_id','name_zh','address_zh','end_date','official_source_url']);w.writeheader();w.writerows(baseline_ended)
     with (OUT/'nhia_all_14_active_outside_baseline.csv').open('w',encoding='utf-8-sig',newline='') as fd:
         w=csv.DictWriter(fd,fieldnames=list(other_active[0]));w.writeheader();w.writerows(other_active)
     summary={"date":today,"master_rows":len(official),"department_rows":len(depts),
         "navigo_base":len(base),"new_eligible":len(rows),"categories":dict(counts),
-        "sample":rows[:12],"all_14_active_unmatched":other_active,
+        "sample":rows[:12],"all_14_active_unmatched":other_active,"old_baseline_now_ended":baseline_ended,
         "interpretation":"Supplemental active NHIA contract and department match; not proof of live openings, provider consultations, insurance eligibility for student, or actual availability; no base file altered"}
     (OUT/"summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(summary,ensure_ascii=False))
