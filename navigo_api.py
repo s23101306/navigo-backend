@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 import engine
 from district_filter import normalize_district, registered_district
+import supplemental_clinics
 
 # Source-checked NHIA contract-end dates from 2026-11-23.
 # These are NOT proof of closure; original directory records remain available
@@ -363,6 +364,77 @@ def _localize_facility(
     }
 
 
+def _localize_supplemental(row: dict, lang: str) -> dict:
+    """Serialize a vetted supplementary clinic in the EXACT ordinary card contract.
+
+    Never portray a public service name as NHIA registration. Never invent
+    geocoded coordinates, current coverage, or appointment availability.
+    """
+    clinic = row["supplemental_entry"]
+    fac = row["facility"]
+    code = clinic["code"]
+    grade = clinic["grade"]
+    official = grade == "NHIA_CURRENT_DEPARTMENT"
+    general = grade == "GENERAL_OUTPATIENT_LISTED_NOT_FAMILY_MEDICINE"
+    department = engine.DEPT_INDEX.get(code, {}) if code else {}
+    official_specialties = ([{
+        "department_code": code,
+        "name_en": department.get("department_name_en") or clinic["service_en"],
+        "name_zh": department.get("department_name_zh") or clinic["service_zh"],
+    }] if official else [])
+    return {
+        "facility_id": fac["facility_id"],
+        "facility_type": "clinic",
+        "district_zh": registered_district(fac),
+        "name_zh": fac["name_zh"],
+        "official_registered_name_zh": fac["name_zh"],
+        "name_en": None,
+        "display_name": fac["name_zh"],
+        "name_en_display": None,
+        "official_address_zh": fac["official_address_zh"],
+        "address_zh": fac["official_address_zh"],
+        "phone": clinic["phone"],
+        "website_url": None,
+        "registration_url": None,
+        "maps_url": fac["google_maps_url"],
+        "maps_url_type": "SEARCH_BY_EXACT_NAME_AND_ADDRESS_NOT_VERIFIED_PIN",
+        "matched_symptom_ids": row["matched_symptom_ids"],
+        "matched_department_codes": row["matched_department_codes"],
+        "matched_specialties": official_specialties,
+        "other_listed_specialties": [],
+        "all_listed_specialties": official_specialties,
+        "nhia_registered_specialties": official_specialties,
+        "provider_matched_symptom_ids": row["provider_matched_symptom_ids"],
+        "general_outpatient_symptom_ids": row["general_outpatient_symptom_ids"],
+        "general_outpatient_display_label": (
+            "提供一般門診診療服務" if lang == "zh"
+            else "General outpatient consultation available"
+        ) if general else None,
+        "result_group": "GENERAL_OUTPATIENT_OPTIONS" if general else "DEPARTMENT_MATCHES",
+        "recommendation_evidence_level": (
+            "NHIA_CURRENT_DEPARTMENT_ADDITION" if official else
+            "GENERAL_OUTPATIENT_CANDIDATE_NOT_SPECIFIC_SERVICE_VERIFIED" if general else
+            "PUBLIC_LISTED_SERVICE_NAVIGATION_NOT_NHIA_DEPARTMENT_CONFIRMED"
+        ),
+        "supplemental_source_url": clinic["source"],
+        "supplemental_listed_care_en": clinic["service_en"] if not official else None,
+        "supplemental_listed_care_zh": clinic["service_zh"] if not official else None,
+        "supplemental_source_grade": grade,
+        "supplemental_nhia_status_needs_confirmation": (
+            grade == "PUBLIC_REHAB_SERVICE_OLD_NHIA_ID_UNCONFIRMED"
+        ),
+        "supplemental_entry": True,
+        "match_count": row["match_count"],
+        "latitude": None,
+        "longitude": None,
+        "distance_km": None,
+        "distance_ranking_eligible": False,
+        "coordinates_status": "NOT_VERIFIED",
+        "physical_entrance_verified": False,
+        "nhia_current_contract_end_reported": False,
+    }
+
+
 @app.get("/api/health")
 def health():
     return {
@@ -461,6 +533,25 @@ def recommendations(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    # Merge the seven evidence-linked, non-TCM supplement entries before
+    # district/type filtering, distance ordering, counts, and pagination.
+    # Keep the original 2,947 baseline dataset and physician-reviewed rules untouched.
+    matches.extend(supplemental_clinics.candidates(ids, engine.SYMPTOMS, engine.FACILITY_INDEX))
+    if origin_latitude is not None:
+        matches.sort(key=lambda row: (
+            row["distance_km"] is None,
+            row["distance_km"] if row["distance_km"] is not None else float("inf"),
+            -row["match_count"],
+            row["facility"]["name_zh"],
+            row["facility"]["facility_id"],
+        ))
+    else:
+        matches.sort(key=lambda row: (
+            -row["match_count"],
+            row["facility"]["name_zh"],
+            row["facility"]["facility_id"],
+        ))
+
     # District search is NOT the same as the location reference point.
     # Fail closed for unknown district names; filter BEFORE pagination/counts.
     try:
@@ -539,7 +630,8 @@ def recommendations(
         "distance_ranked_match_count": distance_ranked_count,
         "distance_unavailable_match_count": count - coordinate_available_count,
         "items": [
-            _localize_facility(
+            (_localize_supplemental(row, lang) if row.get("supplemental_entry")
+             else _localize_facility(
                 row["facility"],
                 lang,
                 row["matched_symptom_ids"],
@@ -547,7 +639,7 @@ def recommendations(
                 row["distance_km"],
                 row.get("provider_matched_symptom_ids", []),
                 row.get("general_outpatient_symptom_ids", []),
-            )
+            ))
             for row in chosen
         ],
         "data_notice": DATA_NOTICE,
