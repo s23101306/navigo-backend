@@ -45,9 +45,13 @@ app.add_middleware(
 )
 
 DATA_NOTICE = (
-    "Research navigation prototype. The 27 symptom-to-department rules are proposed "
-    "and have not been clinically reviewed; results are not diagnoses, triage, or "
-    "medical-quality rankings. TGOS coordinates are address-level building candidates, "
+    "Research navigation prototype. The 27 symptom-to-department mappings were "
+    "independently assessed by one physician as reasonable possible navigation options; "
+    "that is not clinical accuracy validation, diagnosis, or triage. Results are not "
+    "medical-quality rankings. The department-linked directory contains 2,947 "
+    "Kaohsiung facilities from an NHIA snapshot, not every currently operating provider. "
+    "Facilities lacking a supported department association are not automatically routed. "
+    "TGOS coordinates are address-level building candidates, "
     "not independently verified clinic entrances or Google Maps place pins. Distance "
     "is straight-line distance, not road, walking, or driving distance. Facilities "
     "without QA-approved coordinates remain listed but cannot be distance-ranked. "
