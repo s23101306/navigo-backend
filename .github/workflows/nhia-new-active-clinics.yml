@@ -1,0 +1,29 @@
+name: Audit current NHIA missing active clinics (read only)
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - audit_nhia_current_new_clinics.py
+      - .github/workflows/nhia-new-active-clinics.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare current official NHIA clinic master and department join
+        run: python audit_nhia_current_new_clinics.py
+      - name: Upload evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NHIA-new-clinic-stage
+          path: nhia-current-facility-additions/
+          if-no-files-found: warn
