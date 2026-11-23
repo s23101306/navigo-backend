@@ -13,6 +13,20 @@ from pydantic import BaseModel, Field
 import engine
 from district_filter import normalize_district, registered_district
 
+# Source-checked NHIA contract-end dates from 2026-11-23.
+# These are NOT proof of closure; original directory records remain available
+# with a patient-facing verification notice until identity/status is reconciled.
+CURRENT_NHIA_END_DATE_ROWS = engine.read_csv(
+    "nhia_current_ended_contracts_in_baseline_20261123.csv"
+)
+CURRENT_NHIA_END_DATES = {
+    row["facility_id"]: row["end_date"] for row in CURRENT_NHIA_END_DATE_ROWS
+}
+if (len(CURRENT_NHIA_END_DATES) != 8
+        or not set(CURRENT_NHIA_END_DATES).issubset(engine.FACILITY_INDEX)):
+    raise ValueError("Current NHIA contract audit incomplete or mismatched")
+
+
 app = FastAPI(
     title="Navigo Recommendation API",
     version="0.3.0-pilot",
@@ -158,6 +172,16 @@ def _localize_facility(
 
     return {
         "facility_id": facility["facility_id"],
+        "nhia_current_contract_end_reported": (
+            facility["facility_id"] in CURRENT_NHIA_END_DATES
+        ),
+        "nhia_current_contract_end_date": (
+            CURRENT_NHIA_END_DATES.get(facility["facility_id"])
+        ),
+        "nhia_current_contract_status_source": (
+            "https://info.nhi.gov.tw/api/iode0000s01/Dataset?rId=A21030000I-D2100G-001"
+            if facility["facility_id"] in CURRENT_NHIA_END_DATES else None
+        ),
         "facility_type": engine.facility_type(facility),
         "district_zh": registered_district(facility),
         # The 'other' grouping includes some employee-only medical rooms,
