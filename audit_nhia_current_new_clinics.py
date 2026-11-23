@@ -71,6 +71,7 @@ def main():
         if c in codes:d_by_id[fid].add(c)
     today=dt.date.today().isoformat()
     rows=[]
+    other_active=[]
     counts=defaultdict(int)
     for r in official:
         fid=(r.get(id_col) or "").strip()
@@ -86,6 +87,7 @@ def main():
         counts["active_contract_A"]+=1
         if fid in base:continue
         counts["active_A_not_in_baseline"]+=1
+        other_active.append({"facility_id":fid,"name_zh":name,"address_zh":address,"record_type":kind,"existing_navigo_department_matches":';'.join(sorted(d_by_id.get(fid,set()))),"end_date":ended})
         if len(fid)!=10 or not fid.isdigit():continue
         if fid[:2] not in CLINIC_HOSPITAL:continue
         if any(x in name for x in OMIT_TERMS):continue
@@ -112,13 +114,16 @@ def main():
     if len({r["facility_id"] for r in rows})!=len(rows):
         raise ValueError("Duplicate active clinic IDs")
     rows.sort(key=lambda x:(x["district_zh"],x["name_zh"],x["facility_id"]))
+    other_active.sort(key=lambda x:x["facility_id"])
     OUT.mkdir(exist_ok=True)
     p=OUT/"nhia_active_clinic_additions_2026-11-23.csv"
     with p.open("w",encoding="utf-8-sig",newline="") as f:
         w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
+    with (OUT/'nhia_all_14_active_outside_baseline.csv').open('w',encoding='utf-8-sig',newline='') as fd:
+        w=csv.DictWriter(fd,fieldnames=list(other_active[0]));w.writeheader();w.writerows(other_active)
     summary={"date":today,"master_rows":len(official),"department_rows":len(depts),
         "navigo_base":len(base),"new_eligible":len(rows),"categories":dict(counts),
-        "sample":rows[:12],
+        "sample":rows[:12],"all_14_active_unmatched":other_active,
         "interpretation":"Supplemental active NHIA contract and department match; not proof of live openings, provider consultations, insurance eligibility for student, or actual availability; no base file altered"}
     (OUT/"summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(summary,ensure_ascii=False))
