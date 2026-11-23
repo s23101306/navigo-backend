@@ -1,0 +1,30 @@
+name: NHIA 339 historical contracts fresh-source audit (read only)
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - audit_nhia_339_current.py
+      - data/historical_ended_339_nhia_ids.csv
+      - .github/workflows/nhia-339-current-status.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download current official NHIA facility master and reconcile all 339 IDs
+        run: python audit_nhia_339_current.py
+      - name: Upload complete audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Navigo-current-NHIA-339-audit
+          path: nhia_339_fresh_audit/
+          if-no-files-found: warn
