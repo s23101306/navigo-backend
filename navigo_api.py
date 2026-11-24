@@ -488,6 +488,31 @@ def departments(lang: str = "en"):
     }
 
 
+@app.get("/api/directory/family-medicine")
+def family_medicine_directory(lang: str = "en", page: int = Query(1, ge=1)):
+    _lang(lang)
+    clinics = sorted(
+        (
+            engine.FACILITY_INDEX[fid]
+            for fid in engine.DEPT_FACILITIES.get("01", ())
+            if fid in engine.FACILITY_INDEX
+            and fid not in engine.ADVERTISED_ONLY_FACILITIES
+            and engine.facility_type(engine.FACILITY_INDEX[fid]) == "clinic"
+        ),
+        key=lambda clinic: (clinic["name_zh"], clinic["facility_id"]),
+    )
+    page_size = 25
+    start = (page - 1) * page_size
+    return {
+        "total": len(clinics),
+        "total_pages": (len(clinics) + page_size - 1) // page_size,
+        "items": [
+            _localize_facility(clinic, lang, [], ["01"])
+            for clinic in clinics[start:start + page_size]
+        ],
+    }
+
+
 @app.get("/api/recommendations")
 def recommendations(
     symptoms: str = Query(..., description="Comma-separated symptom IDs, e.g. skin_rash,acne"),
