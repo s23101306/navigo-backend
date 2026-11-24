@@ -489,26 +489,48 @@ def departments(lang: str = "en"):
 
 
 @app.get("/api/directory/family-medicine")
-def family_medicine_directory(lang: str = "en", page: int = Query(1, ge=1)):
+def family_medicine_directory(
+    lang: str = "en",
+    page: int = Query(1, ge=1),
+    facility_type: Literal["all", "hospital", "clinic"] = "clinic",
+    district: Optional[str] = None,
+    origin_latitude: Optional[float] = Query(None, ge=-90, le=90),
+    origin_longitude: Optional[float] = Query(None, ge=-180, le=180),
+):
     _lang(lang)
-    clinics = sorted(
-        (
-            engine.FACILITY_INDEX[fid]
-            for fid in engine.DEPT_FACILITIES.get("01", ())
-            if fid in engine.FACILITY_INDEX
-            and fid not in engine.ADVERTISED_ONLY_FACILITIES
-            and engine.facility_type(engine.FACILITY_INDEX[fid]) == "clinic"
-        ),
-        key=lambda clinic: (clinic["name_zh"], clinic["facility_id"]),
-    )
+    if (origin_latitude is None) != (origin_longitude is None):
+        raise HTTPException(status_code=422, detail="Provide both origin coordinates")
+    try:
+        selected_district = normalize_district(district)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    rows = []
+    for fid in engine.DEPT_FACILITIES.get("01", ()):
+        facility = engine.FACILITY_INDEX.get(fid)
+        if facility is None or fid in engine.ADVERTISED_ONLY_FACILITIES:
+            continue
+        if facility_type != "all" and engine.facility_type(facility) != facility_type:
+            continue
+        if selected_district and registered_district(facility) != selected_district:
+            continue
+        distance = None
+        if origin_latitude is not None:
+            coords = engine.get_facility_coordinates(facility)
+            if coords is not None:
+                distance = engine.haversine_km(origin_latitude, origin_longitude, *coords)
+        rows.append((facility, distance))
+    rows.sort(key=lambda row: (
+        row[1] is None, row[1] or 0, row[0]["name_zh"], row[0]["facility_id"],
+    ))
     page_size = 25
     start = (page - 1) * page_size
     return {
-        "total": len(clinics),
-        "total_pages": (len(clinics) + page_size - 1) // page_size,
+        "total": len(rows),
+        "total_pages": (len(rows) + page_size - 1) // page_size,
         "items": [
-            _localize_facility(clinic, lang, [], ["01"])
-            for clinic in clinics[start:start + page_size]
+            _localize_facility(facility, lang, [], ["01"], distance)
+            for facility, distance in rows[start:start + page_size]
         ],
     }
 
